@@ -97,28 +97,53 @@ select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px
 @media(max-width:520px){.plan{grid-template-columns:minmax(0,1fr)}}
 .note{color:var(--mute);font-size:14px;margin:10px 0 0}
 .note.bad{color:var(--err)}
+.seg{margin:0 0 20px}
+.seg .chip{flex:1 1 240px;padding:10px 16px}
 </style>
 <section class="step">
-<h2><span class="n">2</span>Elige cuánto debe pesar</h2>
+<h2><span class="n">2</span><span id="step2">Elige cuánto debe pesar</span></h2>
+<div id="vmodeBox" class="hidden">
+<div class="chips seg" id="vmode" role="group" aria-label="Qué quieres priorizar">
+<button class="chip" data-m="q" aria-pressed="true">Lo más liviano sin que se note<small>calidad casi intacta, peso automático</small></button>
+<button class="chip" data-m="s" aria-pressed="false">Un peso máximo<small>para WhatsApp, Discord, correo…</small></button>
+</div>
+</div>
 <div class="row">
 <div>
+<div id="qbox" class="hidden">
+<span class="lbl">Calidad</span>
+<div class="chips" id="quals">
+<button class="chip" data-q="alta" aria-pressed="false">Casi idéntica<small>pesa algo más</small></button>
+<button class="chip" data-q="media" aria-pressed="true">Muy buena<small>recomendada</small></button>
+<button class="chip" data-q="baja" aria-pressed="false">Buena<small>más liviana</small></button>
+</div>
+<p class="note">Como hacen los que publican anime: se fija la calidad y el video usa solo los datos que cada escena necesita. Las escenas quietas pesan poco y las de acción, más.</p>
+</div>
+<div id="sbox">
 <span class="lbl">Peso final</span>
 <div class="chips" id="sizes"></div>
 <div class="custom"><label for="amt">Otro:</label><input type="number" id="amt" min="1" step="any" value="300">
 <select id="unit" aria-label="Unidad"><option value="MB">MB</option><option value="KB">KB</option><option value="%">% del original</option></select></div>
 </div>
+</div>
 <div>
 <div id="vidopts">
 <label class="lbl" for="res">Resolución</label>
 <select id="res">
-<option value="auto">Automática (recomendada)</option>
+<option value="auto" id="resAuto">Automática (recomendada)</option>
 <option value="orig">Mantener la original</option>
 <option value="1080">1080p (Full HD)</option>
 <option value="720">720p (HD)</option>
 <option value="480">480p</option>
 <option value="360">360p</option>
 </select>
-<p class="note">La automática baja la resolución solo si hace falta para que se vea nítido con ese peso.</p>
+<p class="note" id="resNote">La automática baja la resolución solo si hace falta para que se vea nítido con ese peso.</p>
+<label class="lbl" for="vfmt" style="margin-top:16px">Formato</label>
+<select id="vfmt">
+<option value="auto">Automático: el que menos pesa</option>
+<option value="avc">Compatible con todo (H.264)</option>
+</select>
+<p class="note" id="fmtNote">Elige “Compatible con todo” si lo vas a mandar por WhatsApp o abrir en un televisor o celular antiguo.</p>
 </div>
 <div id="gifopts" class="hidden">
 <label class="lbl" for="gmax">Tamaño máximo en píxeles</label>
@@ -135,7 +160,7 @@ select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px
 </div>
 </div>
 <div class="plan">
-<div class="res"><div>No pesará más de</div><div class="big" id="pSize">300 MB</div></div>
+<div class="res"><div id="pLbl">No pesará más de</div><div class="big" id="pSize">300 MB</div></div>
 <div class="det" id="pDet">Elige un archivo para ver los detalles.</div>
 </div>
 <p class="note" id="pWarn"></p>
@@ -194,7 +219,7 @@ footer{padding:0 20px 40px;color:var(--mute);font-size:14px}
 <p id="runerr" class="warn hidden"></p>
 </section>
 </main>
-<footer class="wrap">Versión <span id="ver">1.1</span> · Funciona sin internet una vez abierta. Mejor en Chrome o Edge.</footer>
+<footer class="wrap">Versión <span id="ver">1.2</span> · Funciona sin internet una vez abierta. Mejor en Chrome o Edge.</footer>
 
 <script src="mediabunny.js"></script>
 <script src="gifenc.js"></script>
@@ -207,7 +232,7 @@ const CAN_VIDEO = !!M && typeof VideoEncoder !== 'undefined' && typeof VideoDeco
 const CAN_GIF = !!G && typeof ImageDecoder !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
 
 const CHIPS = {
-  video: [[10, 'MB', 'WhatsApp, correo'], [25, 'MB', 'Discord, Gmail'], [50, 'MB', ''], [100, 'MB', ''], [200, 'MB', ''], [300, 'MB', 'Drive, alta calidad']],
+  video: [[10, 'MB', 'WhatsApp, correo'], [25, 'MB', 'Discord, Gmail'], [50, 'MB', ''], [100, 'MB', ''], [300, 'MB', ''], [50, '%', 'del original']],
   gif: [[256, 'KB', 'emoji'], [512, 'KB', 'sticker'], [1, 'MB', ''], [2, 'MB', ''], [5, 'MB', ''], [8, 'MB', 'foto de perfil'], [10, '%', 'del original']]
 };
 const DEFAULT = { video: [300, 'MB'], gif: [10, '%'] };
@@ -241,7 +266,10 @@ function setTarget(v, u) { tgt = { v, u }; $('amt').value = v; $('unit').value =
 $('sizes').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b && !busy) setTarget(+b.dataset.v, b.dataset.u); });
 const custom = () => { const v = parseFloat($('amt').value); if (v > 0 && !busy) { tgt = { v, u: $('unit').value }; renderChips(); plan(); } };
 $('amt').addEventListener('input', custom); $('unit').addEventListener('change', custom);
-$('res').addEventListener('change', plan); $('gmax').addEventListener('change', plan);
+$('res').addEventListener('change', () => { plan(); refreshEstimate(); }); $('gmax').addEventListener('change', plan);
+$('vfmt').addEventListener('change', () => { plan(); refreshEstimate(); });
+$('vmode').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; vmode = b.dataset.m; $('vmode').querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b)); plan(); refreshEstimate(); });
+$('quals').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; qual = b.dataset.q; $('quals').querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b)); plan(); refreshEstimate(); });
 
 // ---------- choosing a file ----------
 const drop = $('drop');
@@ -265,7 +293,7 @@ async function isGif(f) {
 async function load(f) {
   if (busy) return;
   const prevKind = kind;
-  file = f; info = null; kind = (await isGif(f)) ? 'gif' : 'video';
+  file = f; info = null; est = null; estGen++; kind = (await isGif(f)) ? 'gif' : 'video';
   resetResult(); clearUrls();
   $('readerr').classList.add('hidden');
   drop.classList.add('hidden'); $('fileinfo').classList.remove('hidden');
@@ -274,7 +302,7 @@ async function load(f) {
   $('vidopts').classList.toggle('hidden', kind !== 'video'); $('gifopts').classList.toggle('hidden', kind !== 'gif');
   $('thumb').classList.toggle('hidden', kind !== 'gif');
   if (kind === 'gif') $('thumb').src = url(f);
-  $('readyNote').textContent = kind === 'gif' ? 'Un GIF grande puede tardar uno o dos minutos. Mantén esta pestaña abierta.' : 'Mantén esta pestaña abierta mientras trabaja. Un video de 20 minutos suele tardar unos minutos.';
+  $('readyNote').textContent = kind === 'gif' ? 'Un GIF grande puede tardar uno o dos minutos. Mantén esta pestaña abierta.' : 'Mantén esta pestaña abierta mientras trabaja. En una PC, un episodio de 24 minutos en 1080p tarda unos 4 minutos en Chrome y algo más en Edge.';
   if (prevKind !== kind) { const [v, u] = DEFAULT[kind]; tgt = { v, u }; $('amt').value = v; $('unit').value = u; }
   renderChips();
   $('go').disabled = true;
@@ -287,6 +315,7 @@ async function load(f) {
       if (!CAN_VIDEO) throw new Error('Este navegador no puede comprimir video. Usa Chrome o Edge.');
       info = await videoOpen(f);
       $('fmeta').textContent = `${fmt(f.size)} · ${t(info.dur)} min · ${info.w}×${info.h} · ${Math.round(info.fps)} fps`;
+      est = null; setTimeout(refreshEstimate, 0);
     }
     $('go').disabled = false;
   } catch (e) {
@@ -299,76 +328,234 @@ async function load(f) {
 }
 
 // ---------- video ----------
+// Qué puede codificar este navegador. Calidad constante (cuantizador) es lo que da buena imagen con poco peso.
+const CAPS = (async () => {
+  if (typeof VideoEncoder === 'undefined') return {};
+  const test = async (codec, hw, quant) => {
+    try { return (await VideoEncoder.isConfigSupported({ codec, width: 1920, height: 1080, framerate: 30, hardwareAcceleration: hw, ...(quant ? { bitrateMode: 'quantizer' } : { bitrate: 2e6 }) })).supported; } catch (e) { return false; }
+  };
+  const [hevc, av1, avcHwQ, avcHw] = await Promise.all([test('hvc1.1.6.L123.B0', 'prefer-hardware', true), test('av01.0.08M.08', 'no-preference', true), test('avc1.640028', 'prefer-hardware', true), test('avc1.640028', 'prefer-hardware', false)]);
+  return { hevc, av1, avcHwQ, avcHw };
+})();
+// Cuantizador por códec: alta/media/baja = las tres calidades; top = lo más fino que vale la pena; max = peor aceptable; step = cuánto subirlo para ~la mitad de peso
+const QP = {
+  hevc: { alta: 23, media: 26, baja: 29, top: 21, max: 38, step: 6 },
+  avc: { alta: 21, media: 24, baja: 27, top: 19, max: 36, step: 6 },
+  av1: { alta: 85, media: 100, baja: 120, top: 75, max: 190, step: 45 }
+};
+const CODEC_NAME = { hevc: 'HEVC (H.265)', av1: 'AV1', avc: 'H.264' };
+const MP4_AUDIO = ['aac', 'opus', 'mp3', 'ac3', 'eac3', 'flac'];
+let vmode = 'q', qual = 'media', est = null, estGen = 0, sampConv = null, lock = Promise.resolve();
+
 async function videoOpen(f) {
   const input = new M.Input({ source: new M.BlobSource(f), formats: M.ALL_FORMATS });
   try {
     const v = await input.getPrimaryVideoTrack();
     if (!v) throw new Error('sin video');
-    const a = await input.getPrimaryAudioTrack();
     const dur = await input.computeDuration();
     let fps = 30;
     try { const st = await v.computePacketStats(150); if (st.averagePacketRate > 1) fps = st.averagePacketRate; } catch (e) {}
-    return { dur, w: v.displayWidth, h: v.displayHeight, fps, audio: !!a };
+    const atracks = [];
+    for (const a of await input.getAudioTracks()) {
+      let dec = false, br = 0;
+      try { dec = await a.canDecode(); } catch (e) {}
+      try { br = (await a.computePacketStats(400)).averageBitrate || 0; } catch (e) {}
+      atracks.push({ id: a.id, codec: a.codec, dec, ch: a.numberOfChannels, br });
+    }
+    let subs = 0;
+    try { subs = (await input.getTracks()).filter(t => t.isSubtitleTrack()).length; } catch (e) {}
+    return { dur, w: v.displayWidth, h: v.displayHeight, fps, atracks, audio: atracks.length > 0, subs };
   } finally { try { input.dispose(); } catch (e) {} }
 }
 
-function videoSettings() {
-  const total = targetBytes() * 8 * 0.94 / info.dur;   // 6% safety margin
-  const audio = info.audio ? Math.min(128000, Math.max(24000, Math.round(total * 0.12 / 8000) * 8000)) : 0;
-  const video = Math.max(40000, Math.floor(total * 0.985 - audio));
-  const sh = Math.min(info.w, info.h);
-  const r = $('res').value;
-  let outShort;
-  if (r === 'orig') outShort = sh;
-  else if (r === 'auto') {
-    const cands = [sh, 1080, 720, 540, 480, 360, 240, 180].filter(x => x <= sh);
-    outShort = cands[cands.length - 1];
-    for (const c of cands) { const k = c / sh; if (video / (info.w * k * info.h * k * Math.min(info.fps, 60)) >= 0.06) { outShort = c; break; } }
-  } else outShort = Math.min(sh, +r);
-  const k = outShort / sh;
-  return { video, audio, W: even(info.w * k), H: even(info.h * k), tooSmall: video < 150000 };
+// Qué hacer con cada pista de audio. limit = kbps por pista (null = calidad automática)
+function audioPlan(limit) {
+  const decodable = info.atracks.filter(a => a.dec);
+  const plan = new Map(); let rate = 0; const notes = [];
+  for (const a of info.atracks) {
+    let o, r = 0;
+    if (!a.dec) {
+      if (decodable.length || !MP4_AUDIO.includes(a.codec)) { o = { discard: true }; }
+      else { o = {}; r = a.br || 384000; notes.push('copiado sin cambios'); }
+    } else {
+      const lim = limit ?? (qual === 'alta' ? 192000 : 160000);
+      if (a.codec === 'aac' && a.br && a.br <= Math.max(lim * 1.25, limit ? 0 : 200000)) { o = {}; r = a.br; notes.push('AAC original, sin recomprimir'); }
+      else { o = { codec: 'aac', bitrate: lim, forceTranscode: true }; if (a.ch > 2) o.numberOfChannels = 2; r = lim; notes.push('AAC ' + Math.round(lim / 1000) + ' kbps'); }
+    }
+    plan.set(a.id, o); rate += r / 8;
+  }
+  return { plan, rate, kept: [...plan.values()].filter(o => !o.discard).length, note: [...new Set(notes)].join(', ') };
 }
 
-async function runVideo(s) {
+async function pickCodec() {
+  const caps = await CAPS;
+  let codec = 'avc';
+  if ($('vfmt').value !== 'avc') codec = caps.hevc ? 'hevc' : caps.av1 ? 'av1' : 'avc';
+  const quant = codec !== 'avc' || caps.avcHwQ;
+  const hw = codec === 'hevc' || (codec === 'avc' && caps.avcHw) ? 'prefer-hardware' : 'no-preference';
+  return { codec, quant, hw };
+}
+
+function dimsFor(short) {
+  const sh = Math.min(info.w, info.h), k = Math.min(1, short / sh);
+  return k >= 1 ? { W: info.w, H: info.h, scaled: false } : { W: even(info.w * k), H: even(info.h * k), scaled: true };
+}
+function resCandidates() {
+  const sh = Math.min(info.w, info.h), r = $('res').value;
+  if (vmode === 'q' || r === 'orig') return [r === 'auto' || r === 'orig' ? sh : Math.min(sh, +r)];
+  if (r !== 'auto') return [Math.min(sh, +r)];
+  return [...new Set([sh, 1080, 720, 540, 480, 360, 240].filter(x => x <= sh))];
+}
+
+function vOpts(c) {
+  const o = { codec: c.codec, forceTranscode: true, hardwareAcceleration: c.hw, keyFrameInterval: 5 };
+  if (c.scaled) { o.width = c.W; o.height = c.H; o.fit = 'contain'; }
+  o.bitrate = c.q != null ? new M.Quality({ quantizer: c.q }) : Math.round(c.bitrate);
+  return o;
+}
+// Bitrate cuando el códec no admite calidad constante (H.264 por software)
+function fallbackBitrate(c, q) { const px = c.W * c.H * Math.min(info.fps, 60) / 30; return Math.round(3.2e6 * Math.pow(px / 2073600, 0.95) * ({ alta: 1.6, media: 1.1, baja: 0.75 })[q]); }
+
+// Codifica unos tramos cortos repartidos por el video y devuelve bytes por segundo de video
+const sampleCache = new Map();
+function sampleRate(c) {
+  const key = [file.name, file.size, file.lastModified, c.codec, c.W, c.H, c.q, c.bitrate].join('|');
+  if (sampleCache.has(key)) return sampleCache.get(key);
+  const p = lock = lock.catch(() => {}).then(async () => {
+    const L = 4, n = 5;
+    const segs = info.dur <= n * L * 2 ? [[0, info.dur]] : Array.from({ length: n }, (_, i) => { const a = info.dur * (0.08 + 0.84 * i / (n - 1)) - L / 2; return [Math.max(0, a), Math.min(info.dur, a + L)]; });
+    let bytes = 0, secs = 0;
+    for (const [a, b] of segs) {
+      if (cancelled && busy) throw new Error('cancelado');
+      const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+      const target = new M.BufferTarget();
+      const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+      try {
+        const cv = await M.Conversion.init({ input, output, trim: { start: a, end: b }, video: vOpts(c), audio: { discard: true } });
+        if (!cv.isValid) throw new Error('Este video no se puede convertir en este navegador.');
+        sampConv = cv; await cv.execute();
+      } finally { sampConv = null; try { input.dispose(); } catch (e) {} }
+      bytes += Math.max(0, target.buffer.byteLength - 2000); secs += b - a;
+    }
+    // los tramos empiezan con un cuadro clave cada uno; el video completo tiene menos: se corrige un poco
+    return bytes / secs * (segs.length > 1 ? 0.93 : 1);
+  });
+  sampleCache.set(key, p); p.catch(() => sampleCache.delete(key));
+  return p;
+}
+
+// Configuración para "Lo más liviano sin que se note"
+async function qualityConfig() {
+  const k = await pickCodec(), d = dimsFor(resCandidates()[0]);
+  const c = { ...k, ...d };
+  if (k.quant) c.q = QP[k.codec][qual]; else c.bitrate = fallbackBitrate(d, qual);
+  const ap = audioPlan(null);
+  const vr = await sampleRate(c);
+  return { c, ap, bytes: (vr + ap.rate) * info.dur * 1.003 + 50000 };
+}
+
+// Configuración para "Un peso máximo": la mejor calidad que entra en el peso
+async function sizeConfig(onStep) {
+  const k = await pickCodec(), T = QP[k.codec];
+  const total = targetBytes() * 0.95 / info.dur;
+  const aBudget = Math.min(128000, Math.max(32000, Math.round(total * 8 * 0.1 / 8000) * 8000));
+  const ap = audioPlan(info.audio ? Math.round(aBudget / Math.max(1, info.atracks.filter(a => a.dec).length || 1) / 8000) * 8000 || 32000 : null);
+  const vt = Math.max(2500, total - ap.rate);
+  const cands = resCandidates();
+  if (!k.quant) {   // sin calidad constante: bitrate como antes, bajando resolución si hace falta
+    let short = cands[cands.length - 1];
+    for (const sh of cands) { const d = dimsFor(sh); if (vt * 8 / (d.W * d.H * Math.min(info.fps, 60)) >= 0.06) { short = sh; break; } }
+    return { c: { ...k, ...dimsFor(short), bitrate: vt * 8 * 0.97 }, ap, bytes: targetBytes() };
+  }
+  let n = 0;
+  const S = async c => { onStep && onStep(++n); return sampleRate(c); };
+  let last = null;
+  for (const sh of cands) {
+    const d = dimsFor(sh), c = { ...k, ...d };
+    const q1 = T.media, r1 = await S({ ...c, q: q1 });
+    let q;
+    if (r1 <= vt) {
+      const q2 = T.alta, r2 = await S({ ...c, q: q2 });
+      if (r2 <= vt) { const q3 = T.top, r3 = await S({ ...c, q: q3 }); q = r3 <= vt ? q3 : q2; }
+      else { const b = Math.log(r2 / r1) / (q2 - q1); q = Math.min(q1, Math.max(q2, Math.ceil(q1 + Math.log(vt / r1) / b))); }
+    } else {
+      const q2 = Math.min(T.max, q1 + T.step), r2 = await S({ ...c, q: q2 });
+      const b = Math.log(r2 / r1) / (q2 - q1);
+      q = Math.ceil(q1 + Math.log(vt / r1) / (b < 0 ? b : -0.1));
+      if (q > T.max && sh !== cands[cands.length - 1]) { last = { ...c, q: T.max }; continue; }
+      q = Math.min(T.max, Math.max(q1, q));
+    }
+    // comprobar y corregir una vez
+    let r = await S({ ...c, q });
+    if (r > vt * 1.02) { q = Math.min(T.max, q + Math.max(1, Math.round(T.step / 3))); r = await S({ ...c, q }); }
+    return { c: { ...c, q }, ap, bytes: (r + ap.rate) * info.dur };
+  }
+  return { c: last, ap, bytes: targetBytes() };
+}
+
+// Estimación que se muestra antes de comprimir (modo calidad)
+async function refreshEstimate() {
+  if (!info || kind !== 'video' || vmode !== 'q' || busy) return;
+  const g = ++estGen; est = null; plan();
+  try { const r = await qualityConfig(); if (g === estGen) { est = r; plan(); } }
+  catch (e) { console.error(e); if (g === estGen) { est = { error: true }; plan(); } }
+}
+
+async function runVideo() {
   const outName = file.name.replace(/\.[^.]+$/, '') + ' - comprimido.mp4';
   let handle = null, writable = null;
   if (window.showSaveFilePicker) {
     try {
       handle = await window.showSaveFilePicker({ suggestedName: outName, types: [{ description: 'Video MP4', accept: { 'video/mp4': ['.mp4'] } }] });
-      writable = await handle.createWritable();
-    } catch (e) { if (e && e.name === 'AbortError') return 'aborted'; handle = writable = null; }
+    } catch (e) { if (e && e.name === 'AbortError') return 'aborted'; handle = null; }
   }
-  startWork('Comprimiendo el video…', 'velocidad');
+  startWork(vmode === 'q' ? 'Preparando…' : 'Analizando el video para elegir la mejor calidad que entra en ese peso…', 'velocidad');
   const start = performance.now();
-  const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
-  try {
+  const el = () => (performance.now() - start) / 1000;
+  let cfg = vmode === 'q' ? await qualityConfig() : await sizeConfig(n => { $('phase').textContent = `Analizando el video (prueba ${n})…`; progress(Math.min(0.04, n * 0.006), el(), '—'); });
+  if (cancelled) throw new Error('cancelado');
+  let size = 0, blob = null, tries = 0;
+  for (;;) {
+    const c = cfg.c;
+    $('phase').textContent = (tries ? 'Ajustando al peso elegido: ' : 'Comprimiendo: ') + `${CODEC_NAME[c.codec]}, ${c.W}×${c.H}` + (c.q != null ? ` (calidad ${QP[c.codec].alta >= c.q ? 'casi idéntica' : QP[c.codec].media >= c.q ? 'muy buena' : QP[c.codec].baja >= c.q ? 'buena' : 'reducida para entrar en el peso'})` : '') + '…';
+    if (handle) writable = await handle.createWritable();
+    const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
     const target = writable ? new M.StreamTarget(writable, { chunked: true }) : new M.BufferTarget();
     const output = new M.Output({ format: new M.Mp4OutputFormat(writable ? {} : { fastStart: 'in-memory' }), target });
-    const opts = { width: s.W, height: s.H, bitrate: s.video };
-    let codec = 'avc';
-    if (!(await M.canEncodeVideo('avc', opts))) {
-      const list = await M.getEncodableVideoCodecs(['hevc', 'vp9', 'av1'], opts);
-      if (!list.length) throw new Error('Este navegador no puede codificar video. Usa Chrome o Edge actualizados.');
-      codec = list[0];
-    }
-    const audio = info.audio && (await M.canEncodeAudio('aac', { bitrate: s.audio })) ? { codec: 'aac', bitrate: s.audio } : {};
-    conv = await M.Conversion.init({ input, output, video: { width: s.W, height: s.H, fit: 'contain', codec, bitrate: s.video, forceTranscode: true }, audio });
-    if (!conv.isValid) throw new Error('Este video no se puede convertir en este navegador (' + conv.discardedTracks.map(d => d.reason).join(', ') + ').');
-    conv.onProgress = (p, done) => { const el = (performance.now() - start) / 1000; progress(p, el, done && el > 1 ? (done / el).toFixed(1).replace('.', ',') + '×' : '—'); };
-    await conv.execute();
+    const t0 = performance.now();
+    try {
+      conv = await M.Conversion.init({ input, output, video: vOpts(c), audio: tr => cfg.ap.plan.get(tr.id) || { discard: true } });
+      if (!conv.isValid) throw new Error('Este video no se puede convertir en este navegador (' + conv.discardedTracks.map(d => d.reason).join(', ') + ').');
+      conv.onProgress = (p, done) => { const e = (performance.now() - t0) / 1000; progress(p, e, done && e > 1 ? (done / e).toFixed(1).replace('.', ',') + '×' : '—'); };
+      await conv.execute();
+    } catch (e) {
+      if (handle) { try { await writable.abort?.(); } catch (x) {} try { await handle.remove(); } catch (x) {} }
+      throw e;
+    } finally { conv = null; try { input.dispose(); } catch (e) {} }
     if (cancelled) throw new Error('cancelado');
-    const secs = (performance.now() - start) / 1000;
-    if (writable) {
-      const size = (await handle.getFile()).size;
-      showResult(size, `Se guardó «${handle.name}» en la carpeta que elegiste (antes ${fmt(file.size)}). Tardó ${t(secs)}.`);
-    } else {
-      const blob = new Blob([target.buffer], { type: 'video/mp4' });
-      showResult(blob.size, `Pasó de ${fmt(file.size)} a ${fmt(blob.size)} en ${t(secs)}.`, blob, outName);
+    if (writable) { size = (await handle.getFile()).size; writable = null; }
+    else { blob = new Blob([target.buffer], { type: 'video/mp4' }); size = blob.size; }
+    // en modo peso, si se pasó (raro), se repite con un poco menos de calidad
+    if (vmode === 's' && size > targetBytes() && tries < 3) {
+      tries++; blob = null;
+      const over = size / (targetBytes() * 0.95);
+      if (c.q != null && c.q < QP[c.codec].max) cfg = { ...cfg, c: { ...c, q: Math.min(QP[c.codec].max, c.q + Math.max(2, Math.ceil(QP[c.codec].step * Math.log2(over) + 1))) } };
+      else if (c.q == null) cfg = { ...cfg, c: { ...c, bitrate: c.bitrate / over * 0.97 } };
+      else if (Math.min(c.W, c.H) > 240) cfg = { ...cfg, c: { ...c, ...dimsFor(Math.min(c.W, c.H) * 0.75) } };
+      else break;
+      continue;
     }
-  } catch (e) {
-    if (handle) { try { await handle.remove(); } catch (x) {} }
-    throw e;
-  } finally { conv = null; try { input.dispose(); } catch (e) {} }
+    break;
+  }
+  const c = cfg.c, secs = el();
+  const what = `${CODEC_NAME[c.codec]}, ${c.W}×${c.H}` + (cfg.ap.kept ? ', audio ' + cfg.ap.note : ', sin audio');
+  let extra = '';
+  if (size >= file.size * 0.97) extra = ' Quedó casi igual o más pesado que el original: ese video ya venía muy comprimido, así que conviene quedarse con el original.';
+  else if (vmode === 's' && size > targetBytes()) extra = ' No logré bajarlo hasta el peso elegido sin que se vea mal.';
+  if (info.subs) extra += ' Los subtítulos que venían dentro del archivo no se conservan.';
+  const pct = Math.round((1 - size / file.size) * 100);
+  if (handle) showResult(size, `Se guardó «${handle.name}» en la carpeta que elegiste. Pasó de ${fmt(file.size)} a ${fmt(size)} (${pct} % menos) en ${t(secs)}: ${what}.${extra}`);
+  else showResult(size, `Pasó de ${fmt(file.size)} a ${fmt(size)} (${pct} % menos) en ${t(secs)}: ${what}.${extra}`, blob, outName);
 }
 
 // ---------- GIF ----------
@@ -528,25 +715,48 @@ async function runGif() {
 
 // ---------- plan ----------
 function plan() {
-  $('pSize').textContent = tgtLabel();
+  $('pSize').textContent = tgtLabel(); $('pLbl').textContent = 'No pesará más de';
+  const isV = kind !== 'gif';
+  $('vmodeBox').classList.toggle('hidden', !isV);
+  $('qbox').classList.toggle('hidden', !(isV && vmode === 'q'));
+  $('sbox').classList.toggle('hidden', isV && vmode === 'q');
+  $('step2').textContent = isV ? 'Elige la calidad o el peso' : 'Elige cuánto debe pesar';
+  $('resAuto').textContent = isV && vmode === 'q' ? 'Mantener la original (recomendada)' : 'Automática (recomendada)';
+  $('resNote').textContent = isV && vmode === 'q' ? 'Bajar la resolución hace el archivo bastante más liviano, a cambio de menos nitidez.' : 'La automática baja la resolución solo si hace falta para que se vea nítido con ese peso.';
   const w = $('pWarn'); w.className = 'note'; w.textContent = '';
   if (!info) { $('pDet').textContent = 'Elige un archivo para ver los detalles.'; return; }
   const tb = targetBytes(), red = Math.max(0, Math.round((1 - tb / file.size) * 100));
   if (kind === 'video') {
-    const s = videoSettings();
-    $('pDet').innerHTML = `Video a <b>${s.W}×${s.H}</b>, <b>${kbps(s.video)}</b>` + (s.audio ? ` · Audio <b>${kbps(s.audio)}</b>` : ' · Sin audio') + `<br>Original: ${esc(fmt(file.size))} → se reduce cerca de <b>${red} %</b>`;
-    if (s.tooSmall) { w.textContent = 'Con un peso tan bajo para esta duración la imagen se verá muy borrosa. Si puedes, elige un peso mayor.'; w.classList.add('bad'); }
+    const subs = info.subs ? ' Los subtítulos que vienen dentro del archivo (por ejemplo, en un MKV de anime) no se conservan.' : '';
+    if (vmode === 'q') {
+      $('pLbl').textContent = 'Pesará aprox.';
+      if (!est) { $('pSize').textContent = 'Calculando…'; $('pDet').innerHTML = 'Pruebo unos segundos del video para saber cuánto pesará.'; }
+      else if (est.error) { $('pSize').textContent = '—'; $('pDet').textContent = 'No pude calcular el peso de antemano; igual puedes comprimirlo.'; }
+      else {
+        const c = est.c, r = Math.round((1 - est.bytes / file.size) * 100);
+        $('pSize').textContent = fmt(est.bytes);
+        $('pDet').innerHTML = `${esc(CODEC_NAME[c.codec])}, <b>${c.W}×${c.H}</b>` + (est.ap.kept ? ` · Audio ${esc(est.ap.note)}` : ' · Sin audio') + `<br>Original: ${esc(fmt(file.size))} → ` + (r > 0 ? `se reduce cerca de <b>${r} %</b>` : '<b>no se reduce</b>');
+        if (est.bytes >= file.size * 0.85) { w.textContent = 'Este video ya viene muy comprimido: con esta calidad casi no baja de peso. Prueba con “Buena”, con una resolución menor o con un peso máximo.'; w.classList.add('bad'); }
+      }
+      if (subs) w.textContent += (w.textContent ? ' ' : '') + subs.trim();
+      return;
+    }
+    $('pLbl').textContent = 'No pesará más de';
+    $('pDet').innerHTML = `Antes de comprimir pruebo unos tramos del video y elijo la mejor calidad que entra en ese peso. Si no alcanza, bajo la resolución en vez de llenar la imagen de bloques.<br>Original: ${esc(fmt(file.size))} → se reduce cerca de <b>${red} %</b>`;
+    const bps = tb * 8 * 0.9 / info.dur, px360 = 360 * 640 * Math.min(info.fps, 60);
+    if (bps / px360 < 0.035) { w.textContent = 'Con un peso tan bajo para esta duración la imagen se verá muy borrosa. Si puedes, elige un peso mayor.'; w.classList.add('bad'); }
+    if (subs) w.textContent += (w.textContent ? ' ' : '') + subs.trim();
   } else {
     const cap = gifCap();
     $('pDet').innerHTML = `Original: <b>${info.w}×${info.h}</b>, ${info.n} cuadros, ${esc(fmt(file.size))}<br>Se reduce cerca de <b>${red} %</b>` + (cap < 1 ? ` · como máximo <b>${Math.round(info.w * cap)}×${Math.round(info.h * cap)}</b>` : '');
     if (tb < 60 * KiB) { w.textContent = 'Un peso tan bajo obliga a dejar el GIF muy pequeño o con pocos cuadros.'; w.classList.add('bad'); }
   }
-  if (tb >= file.size * 0.95) { w.textContent = 'El archivo ya pesa eso o menos: no hace falta comprimirlo. Elige un peso menor.'; w.classList.add('bad'); }
+  if (!(kind === 'video' && vmode === 'q') && tb >= file.size * 0.95) { w.textContent = 'El archivo ya pesa eso o menos: no hace falta comprimirlo. Elige un peso menor.'; w.classList.add('bad'); }
 }
 
 // ---------- run ----------
 $('go').addEventListener('click', run);
-$('cancel').addEventListener('click', async () => { cancelled = true; $('cancel').disabled = true; $('cancel').textContent = 'Cancelando…'; try { conv && await conv.cancel(); } catch (e) {} });
+$('cancel').addEventListener('click', async () => { cancelled = true; $('cancel').disabled = true; $('cancel').textContent = 'Cancelando…'; try { conv && await conv.cancel(); } catch (e) {} try { sampConv && await sampConv.cancel(); } catch (e) {} });
 $('again').addEventListener('click', () => { resetResult(); clearUrls(); $('file').value = ''; file = null; info = null; drop.classList.remove('hidden'); $('fileinfo').classList.add('hidden'); $('go').disabled = true; plan(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -564,7 +774,7 @@ async function run() {
   busy = true; cancelled = false; $('change').disabled = true;
   try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {}
   try {
-    const r = kind === 'gif' ? await runGif() : await runVideo(videoSettings());
+    const r = kind === 'gif' ? await runGif() : await runVideo();
     if (r === 'aborted') return;
   } catch (e) {
     console.error(e);

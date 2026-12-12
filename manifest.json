@@ -1,0 +1,16 @@
+{
+  "name": "Compresor de video y GIF",
+  "short_name": "Compresor",
+  "description": "Reduce el peso de videos y GIFs en tu propio dispositivo, sin subirlos a ningún sitio.",
+  "lang": "es-PE",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#b8f5d0",
+  "theme_color": "#b8f5d0",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

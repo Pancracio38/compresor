@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compresor de video y GIF</title>
+<meta name="description" content="Reduce el peso de videos y GIFs en tu propio dispositivo, sin subirlos a ningún sitio.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#b8f5d0">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0c);--ink:light-dark(#0c0c0c,#f2f2f2);--mute:light-dark(#5c5c5c,#a3a3a3);--line:light-dark(#e2e2e2,#2a2a2a);--mint:#b8f5d0;--card:light-dark(#f6f6f6,#161616);--err:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Space Grotesk",Inter,system-ui,sans-serif}
+button,input,select{font:inherit;font-size:16px}
+:focus-visible{outline:3px solid #1f9d5c;outline-offset:2px}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--mint);color:#0c0c0c;padding:40px 20px 36px}
+.wrap{max-width:860px;margin:0 auto}
+header .top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+header h1{font-size:clamp(34px,6vw,52px);line-height:1.05;margin:0 0 12px}
+header p{margin:0;max-width:62ch;font-size:17px}
+#install{min-height:44px;padding:8px 18px;border-radius:999px;border:1px solid #0c0c0c;background:#0c0c0c;color:#fff;font-weight:600;cursor:pointer}
+</style>
+<header><div class="wrap">
+<div class="top"><h1>Compresor de video y GIF</h1><button id="install" class="hidden">Instalar app</button></div>
+<p>Reduce el peso de un video o un GIF para subirlo a Drive o usarlo en apps con límite de tamaño. Todo se hace en tu dispositivo: el archivo no se sube a ningún sitio y elegirlo es instantáneo.</p>
+</div></header>
+
+<style>
+main{padding:28px 20px 40px}
+.step{border-top:1px solid var(--line);padding:24px 0}
+.step:first-of-type{border-top:0;padding-top:0}
+.step h2{font-size:22px;margin:0 0 14px;display:flex;gap:12px;align-items:center}
+.n{width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--bg);display:inline-grid;place-items:center;font-size:16px;flex:none}
+.warn{background:light-dark(#fff4f3,#2a1514);color:var(--err);border-radius:10px;padding:12px 14px;margin:0 0 16px}
+#drop{display:grid;place-items:center;text-align:center;gap:8px;border:2px dashed var(--line);border-radius:14px;padding:36px 20px;cursor:pointer;background:var(--card);transition:border-color .15s}
+#drop.over,#drop:hover{border-color:#1f9d5c}
+#drop strong{font-size:18px}
+#drop span{color:var(--mute)}
+.filebox{display:flex;gap:16px;align-items:center;background:var(--card);border-radius:14px;padding:14px 16px}
+.filebox img{width:72px;height:72px;object-fit:cover;border-radius:10px;flex:none;background:var(--line)}
+.filebox .name{font-weight:600;overflow-wrap:anywhere}
+.filebox .meta{color:var(--mute)}
+.kind{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;background:var(--ink);color:var(--bg);margin-right:6px;vertical-align:2px}
+.link{background:none;border:0;color:var(--ink);text-decoration:underline;cursor:pointer;padding:10px 0;min-height:44px}
+</style>
+<main class="wrap">
+<div id="nosupport" class="warn hidden">Este navegador no puede comprimir. Abre la app en <b>Google Chrome</b> o <b>Microsoft Edge</b> actualizados.</div>
+
+<section class="step">
+<h2><span class="n">1</span>Elige el video o el GIF</h2>
+<input type="file" id="file" accept="video/*,image/gif,.mp4,.mov,.mkv,.webm,.gif" class="hidden">
+<label id="drop" for="file" tabindex="0">
+<strong>Haz clic aquí o arrastra el archivo</strong>
+<span>Videos MP4, MOV, MKV o WebM · GIFs animados</span>
+</label>
+<div id="fileinfo" class="hidden">
+<div class="filebox">
+<img id="thumb" alt="" class="hidden">
+<div><div class="name"><span class="kind" id="fkind"></span><span id="fname"></span></div>
+<div class="meta" id="fmeta">Leyendo…</div></div>
+</div>
+<button class="link" id="change">Elegir otro archivo</button>
+</div>
+<p id="readerr" class="warn hidden"></p>
+</section>
+
+<style>
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+@media(max-width:620px){.row{grid-template-columns:minmax(0,1fr)}}
+.lbl{display:block;font-weight:600;margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;text-align:left}
+.chip small{display:block;font-size:13px;color:var(--mute);line-height:1.2}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip[aria-pressed=true] small{color:inherit;opacity:.75}
+.custom{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.custom input{width:110px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.custom select{width:auto}
+.plan{margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.plan .res{background:var(--mint);color:#0c0c0c;padding:18px}
+.plan .res .big{font-size:40px;line-height:1.05;font-weight:700}
+.plan .det{padding:18px;color:var(--mute)}
+.plan .det b{color:var(--ink);font-weight:600}
+@media(max-width:520px){.plan{grid-template-columns:minmax(0,1fr)}}
+.note{color:var(--mute);font-size:14px;margin:10px 0 0}
+.note.bad{color:var(--err)}
+</style>
+<section class="step">
+<h2><span class="n">2</span>Elige cuánto debe pesar</h2>
+<div class="row">
+<div>
+<span class="lbl">Peso final</span>
+<div class="chips" id="sizes"></div>
+<div class="custom"><label for="amt">Otro:</label><input type="number" id="amt" min="1" step="any" value="300">
+<select id="unit" aria-label="Unidad"><option value="MB">MB</option><option value="KB">KB</option><option value="%">% del original</option></select></div>
+</div>
+<div>
+<div id="vidopts">
+<label class="lbl" for="res">Resolución</label>
+<select id="res">
+<option value="auto">Automática (recomendada)</option>
+<option value="orig">Mantener la original</option>
+<option value="1080">1080p (Full HD)</option>
+<option value="720">720p (HD)</option>
+<option value="480">480p</option>
+<option value="360">360p</option>
+</select>
+<p class="note">La automática baja la resolución solo si hace falta para que se vea nítido con ese peso.</p>
+</div>
+<div id="gifopts" class="hidden">
+<label class="lbl" for="gmax">Tamaño máximo en píxeles</label>
+<select id="gmax">
+<option value="0">Automático (recomendado)</option>
+<option value="512">Hasta 512 px</option>
+<option value="320">Hasta 320 px</option>
+<option value="256">Hasta 256 px</option>
+<option value="160">Hasta 160 px</option>
+<option value="128">Hasta 128 px (emoji)</option>
+</select>
+<p class="note">En automático la app prueba combinaciones de tamaño, colores y cuadros, y se queda con la que mejor se ve sin pasarse del peso.</p>
+</div>
+</div>
+</div>
+<div class="plan">
+<div class="res"><div>No pesará más de</div><div class="big" id="pSize">300 MB</div></div>
+<div class="det" id="pDet">Elige un archivo para ver los detalles.</div>
+</div>
+<p class="note" id="pWarn"></p>
+</section>
+
+<style>
+.go{min-height:56px;padding:12px 28px;border-radius:12px;border:0;background:var(--ink);color:var(--bg);font-weight:600;font-size:18px;cursor:pointer}
+.go:disabled{opacity:.4;cursor:not-allowed}
+.ghost{min-height:48px;padding:10px 20px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font-weight:500}
+.bar{height:18px;border-radius:999px;background:var(--card);border:1px solid var(--line);overflow:hidden;margin:6px 0 10px}
+.bar i{display:block;height:100%;width:0;background:#2fbf71;transition:width .3s}
+#phase{margin:0 0 12px;font-weight:500}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.stats div{background:var(--card);border-radius:12px;padding:12px 14px}
+.stats b{display:block;font-family:"Space Grotesk",Inter,sans-serif;font-size:24px;line-height:1.1}
+.stats span{color:var(--mute);font-size:14px}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.done{background:var(--mint);color:#0c0c0c;border-radius:14px;padding:22px}
+.done h3{font-size:28px;margin:0 0 6px;line-height:1.1}
+.done p{margin:0 0 14px}
+.done .btns{display:flex;flex-wrap:wrap;gap:8px}
+.done a,.done button{display:inline-flex;align-items:center;min-height:52px;padding:10px 24px;border-radius:12px;background:#0c0c0c;color:#fff;font-weight:600;text-decoration:none;border:0;cursor:pointer}
+.done button.again{background:transparent;color:#0c0c0c;border:1px solid #0c0c0c}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:0 0 16px}
+.cmp figure{margin:0;background:#fff;border-radius:10px;padding:8px;text-align:center}
+.cmp img{max-width:100%;max-height:260px;border-radius:6px}
+.cmp figcaption{font-size:14px;color:#3a3a3a;margin-top:4px}
+footer{padding:0 20px 40px;color:var(--mute);font-size:14px}
+</style>
+<section class="step">
+<h2><span class="n">3</span>Comprimir</h2>
+<div id="ready">
+<button class="go" id="go" disabled>Comprimir</button>
+<p class="note" id="readyNote">Mantén esta pestaña abierta mientras trabaja.</p>
+</div>
+<div id="working" class="hidden">
+<p id="phase">Comprimiendo…</p>
+<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="bar"><i id="fill"></i></div>
+<div class="stats">
+<div><b id="sPct">0 %</b><span>avance</span></div>
+<div><b id="sLeft">—</b><span>falta aprox.</span></div>
+<div><b id="sEl">0:00</b><span>transcurrido</span></div>
+<div><b id="sSpd">—</b><span id="sSpdL">velocidad</span></div>
+</div>
+<button class="ghost" id="cancel">Cancelar</button>
+</div>
+<div id="result" class="hidden"><div class="done">
+<h3 id="rTitle">¡Listo!</h3>
+<p id="rText"></p>
+<div class="cmp hidden" id="cmp">
+<figure><img id="imgA" alt="GIF original"><figcaption id="capA"></figcaption></figure>
+<figure><img id="imgB" alt="GIF comprimido"><figcaption id="capB"></figcaption></figure>
+</div>
+<div class="btns"><a id="dl" class="hidden">Descargar</a><button class="again" id="again">Comprimir otro</button></div>
+</div></div>
+<p id="runerr" class="warn hidden"></p>
+</section>
+</main>
+<footer class="wrap">Versión <span id="ver">1.1</span> · Funciona sin internet una vez abierta. Mejor en Chrome o Edge.</footer>
+
+<script src="mediabunny.js"></script>
+<script src="gifenc.js"></script>
+<script>
+{
+const M = window.Mediabunny, G = window.GifEnc;
+const $ = id => document.getElementById(id);
+const KiB = 1024, MiB = 1048576;
+const CAN_VIDEO = !!M && typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
+const CAN_GIF = !!G && typeof ImageDecoder !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
+
+const CHIPS = {
+  video: [[10, 'MB', 'WhatsApp, correo'], [25, 'MB', 'Discord, Gmail'], [50, 'MB', ''], [100, 'MB', ''], [200, 'MB', ''], [300, 'MB', 'Drive, alta calidad']],
+  gif: [[256, 'KB', 'emoji'], [512, 'KB', 'sticker'], [1, 'MB', ''], [2, 'MB', ''], [5, 'MB', ''], [8, 'MB', 'foto de perfil'], [10, '%', 'del original']]
+};
+const DEFAULT = { video: [300, 'MB'], gif: [10, '%'] };
+
+let kind = null, file = null, info = null, busy = false, cancelled = false, conv = null, wake = null, urls = [];
+let tgt = { v: 300, u: 'MB' };
+
+const fmt = b => b >= 1024 * MiB ? (b / 1024 / MiB).toFixed(2).replace('.', ',') + ' GB' : b >= MiB ? (b / MiB).toFixed(b < 10 * MiB ? 1 : 0).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / KiB)) + ' KB';
+const t = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const kbps = b => b >= 1e6 ? (b / 1e6).toFixed(1).replace('.', ',') + ' Mbps' : Math.round(b / 1000) + ' kbps';
+const even = n => Math.max(2, Math.round(n / 2) * 2);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const tick = () => new Promise(r => setTimeout(r, 0));
+const targetBytes = () => !file ? 0 : tgt.u === '%' ? file.size * tgt.v / 100 : tgt.v * (tgt.u === 'MB' ? MiB : KiB);
+const tgtLabel = () => tgt.u === '%' ? (file ? fmt(targetBytes()) : tgt.v + ' %') : String(tgt.v).replace('.', ',') + ' ' + tgt.u;
+
+if (!CAN_VIDEO && !CAN_GIF) $('nosupport').classList.remove('hidden');
+
+// ---------- install button (like Sazón) ----------
+let deferred = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('install').classList.remove('hidden'); });
+$('install').addEventListener('click', async () => { if (!deferred) return; deferred.prompt(); try { await deferred.userChoice; } catch (e) {} deferred = null; $('install').classList.add('hidden'); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// ---------- target size ----------
+function renderChips() {
+  const list = CHIPS[kind || 'video'];
+  $('sizes').innerHTML = list.map(([v, u, s]) => `<button class="chip" data-v="${v}" data-u="${u}" aria-pressed="${v === tgt.v && u === tgt.u}">${v} ${u === '%' ? '%' : u}${s ? `<small>${s}</small>` : ''}</button>`).join('');
+}
+function setTarget(v, u) { tgt = { v, u }; $('amt').value = v; $('unit').value = u; renderChips(); plan(); }
+$('sizes').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b && !busy) setTarget(+b.dataset.v, b.dataset.u); });
+const custom = () => { const v = parseFloat($('amt').value); if (v > 0 && !busy) { tgt = { v, u: $('unit').value }; renderChips(); plan(); } };
+$('amt').addEventListener('input', custom); $('unit').addEventListener('change', custom);
+$('res').addEventListener('change', plan); $('gmax').addEventListener('change', plan);
+
+// ---------- choosing a file ----------
+const drop = $('drop');
+$('file').addEventListener('change', e => { if (e.target.files[0]) load(e.target.files[0]); });
+drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) load(f); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+$('change').addEventListener('click', () => { if (!busy) { $('file').value = ''; $('file').click(); } });
+
+function url(blob) { const u = URL.createObjectURL(blob); urls.push(u); return u; }
+function clearUrls() { urls.forEach(u => URL.revokeObjectURL(u)); urls = []; }
+
+async function isGif(f) {
+  if (/\.gif$/i.test(f.name) || f.type === 'image/gif') return true;
+  try { const h = new Uint8Array(await f.slice(0, 6).arrayBuffer()); return String.fromCharCode(...h).startsWith('GIF8'); } catch (e) { return false; }
+}
+
+async function load(f) {
+  if (busy) return;
+  const prevKind = kind;
+  file = f; info = null; kind = (await isGif(f)) ? 'gif' : 'video';
+  resetResult(); clearUrls();
+  $('readerr').classList.add('hidden');
+  drop.classList.add('hidden'); $('fileinfo').classList.remove('hidden');
+  $('fname').textContent = f.name; $('fkind').textContent = kind === 'gif' ? 'GIF' : 'Video';
+  $('fmeta').textContent = fmt(f.size) + ' · leyendo…';
+  $('vidopts').classList.toggle('hidden', kind !== 'video'); $('gifopts').classList.toggle('hidden', kind !== 'gif');
+  $('thumb').classList.toggle('hidden', kind !== 'gif');
+  if (kind === 'gif') $('thumb').src = url(f);
+  $('readyNote').textContent = kind === 'gif' ? 'Un GIF grande puede tardar uno o dos minutos. Mantén esta pestaña abierta.' : 'Mantén esta pestaña abierta mientras trabaja. Un video de 20 minutos suele tardar unos minutos.';
+  if (prevKind !== kind) { const [v, u] = DEFAULT[kind]; tgt = { v, u }; $('amt').value = v; $('unit').value = u; }
+  renderChips();
+  $('go').disabled = true;
+  try {
+    if (kind === 'gif') {
+      if (!CAN_GIF) throw new Error('Este navegador no puede leer GIFs. Usa Chrome o Edge.');
+      info = await gifOpen(f);
+      $('fmeta').textContent = `${fmt(f.size)} · ${info.w}×${info.h} · ${info.n} cuadros · ${t(info.total / 1000)} min`;
+    } else {
+      if (!CAN_VIDEO) throw new Error('Este navegador no puede comprimir video. Usa Chrome o Edge.');
+      info = await videoOpen(f);
+      $('fmeta').textContent = `${fmt(f.size)} · ${t(info.dur)} min · ${info.w}×${info.h} · ${Math.round(info.fps)} fps`;
+    }
+    $('go').disabled = false;
+  } catch (e) {
+    console.error(e);
+    $('fmeta').textContent = fmt(f.size);
+    $('readerr').textContent = (e && /navegador/.test(e.message)) ? e.message : `No pude leer este archivo como ${kind === 'gif' ? 'GIF animado' : 'video'}. Prueba con otro archivo o con Chrome/Edge.`;
+    $('readerr').classList.remove('hidden');
+  }
+  plan();
+}
+
+// ---------- video ----------
+async function videoOpen(f) {
+  const input = new M.Input({ source: new M.BlobSource(f), formats: M.ALL_FORMATS });
+  try {
+    const v = await input.getPrimaryVideoTrack();
+    if (!v) throw new Error('sin video');
+    const a = await input.getPrimaryAudioTrack();
+    const dur = await input.computeDuration();
+    let fps = 30;
+    try { const st = await v.computePacketStats(150); if (st.averagePacketRate > 1) fps = st.averagePacketRate; } catch (e) {}
+    return { dur, w: v.displayWidth, h: v.displayHeight, fps, audio: !!a };
+  } finally { try { input.dispose(); } catch (e) {} }
+}
+
+function videoSettings() {
+  const total = targetBytes() * 8 * 0.94 / info.dur;   // 6% safety margin
+  const audio = info.audio ? Math.min(128000, Math.max(24000, Math.round(total * 0.12 / 8000) * 8000)) : 0;
+  const video = Math.max(40000, Math.floor(total * 0.985 - audio));
+  const sh = Math.min(info.w, info.h);
+  const r = $('res').value;
+  let outShort;
+  if (r === 'orig') outShort = sh;
+  else if (r === 'auto') {
+    const cands = [sh, 1080, 720, 540, 480, 360, 240, 180].filter(x => x <= sh);
+    outShort = cands[cands.length - 1];
+    for (const c of cands) { const k = c / sh; if (video / (info.w * k * info.h * k * Math.min(info.fps, 60)) >= 0.06) { outShort = c; break; } }
+  } else outShort = Math.min(sh, +r);
+  const k = outShort / sh;
+  return { video, audio, W: even(info.w * k), H: even(info.h * k), tooSmall: video < 150000 };
+}
+
+async function runVideo(s) {
+  const outName = file.name.replace(/\.[^.]+$/, '') + ' - comprimido.mp4';
+  let handle = null, writable = null;
+  if (window.showSaveFilePicker) {
+    try {
+      handle = await window.showSaveFilePicker({ suggestedName: outName, types: [{ description: 'Video MP4', accept: { 'video/mp4': ['.mp4'] } }] });
+      writable = await handle.createWritable();
+    } catch (e) { if (e && e.name === 'AbortError') return 'aborted'; handle = writable = null; }
+  }
+  startWork('Comprimiendo el video…', 'velocidad');
+  const start = performance.now();
+  const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+  try {
+    const target = writable ? new M.StreamTarget(writable, { chunked: true }) : new M.BufferTarget();
+    const output = new M.Output({ format: new M.Mp4OutputFormat(writable ? {} : { fastStart: 'in-memory' }), target });
+    const opts = { width: s.W, height: s.H, bitrate: s.video };
+    let codec = 'avc';
+    if (!(await M.canEncodeVideo('avc', opts))) {
+      const list = await M.getEncodableVideoCodecs(['hevc', 'vp9', 'av1'], opts);
+      if (!list.length) throw new Error('Este navegador no puede codificar video. Usa Chrome o Edge actualizados.');
+      codec = list[0];
+    }
+    const audio = info.audio && (await M.canEncodeAudio('aac', { bitrate: s.audio })) ? { codec: 'aac', bitrate: s.audio } : {};
+    conv = await M.Conversion.init({ input, output, video: { width: s.W, height: s.H, fit: 'contain', codec, bitrate: s.video, forceTranscode: true }, audio });
+    if (!conv.isValid) throw new Error('Este video no se puede convertir en este navegador (' + conv.discardedTracks.map(d => d.reason).join(', ') + ').');
+    conv.onProgress = (p, done) => { const el = (performance.now() - start) / 1000; progress(p, el, done && el > 1 ? (done / el).toFixed(1).replace('.', ',') + '×' : '—'); };
+    await conv.execute();
+    if (cancelled) throw new Error('cancelado');
+    const secs = (performance.now() - start) / 1000;
+    if (writable) {
+      const size = (await handle.getFile()).size;
+      showResult(size, `Se guardó «${handle.name}» en la carpeta que elegiste (antes ${fmt(file.size)}). Tardó ${t(secs)}.`);
+    } else {
+      const blob = new Blob([target.buffer], { type: 'video/mp4' });
+      showResult(blob.size, `Pasó de ${fmt(file.size)} a ${fmt(blob.size)} en ${t(secs)}.`, blob, outName);
+    }
+  } catch (e) {
+    if (handle) { try { await handle.remove(); } catch (x) {} }
+    throw e;
+  } finally { conv = null; try { input.dispose(); } catch (e) {} }
+}
+
+// ---------- GIF ----------
+async function gifOpen(f) {
+  const data = await f.arrayBuffer();
+  const dec = new ImageDecoder({ data, type: 'image/gif' });
+  await dec.tracks.ready; await dec.completed;
+  const n = dec.tracks.selectedTrack.frameCount;
+  const dur = [];
+  let w = 0, h = 0, alpha = false;
+  const probe = new OffscreenCanvas(64, 64), pc = probe.getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < n; i++) {
+    const { image } = await dec.decode({ frameIndex: i });
+    if (!i) { w = image.displayWidth; h = image.displayHeight; }
+    let d = (image.duration || 0) / 1000; if (d < 20) d = 100;   // browsers show <20 ms as 100 ms
+    dur.push(d);
+    if (i < 3 && !alpha) { pc.clearRect(0, 0, 64, 64); pc.drawImage(image, 0, 0, 64, 64); const px = pc.getImageData(0, 0, 64, 64).data; for (let p = 3; p < px.length; p += 4) if (px[p] < 128) { alpha = true; break; } }
+    image.close();
+  }
+  return { dec, n, dur, w, h, alpha, total: dur.reduce((a, b) => a + b, 0) };
+}
+
+// Encodes the given output frames. cfg = {scale, step, colors, tol}. Returns {bytes, sizes per frame}
+async function gifEncode(cfg, frames, onFrame) {
+  const W = Math.max(1, Math.round(info.w * cfg.scale)), H = Math.max(1, Math.round(info.h * cfg.scale));
+  const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+  const draw = async i => { const { image } = await info.dec.decode({ frameIndex: i }); cx.clearRect(0, 0, W, H); cx.drawImage(image, 0, 0, W, H); image.close(); return cx.getImageData(0, 0, W, H).data; };
+
+  // one shared palette, built from up to 8 frames spread over the GIF
+  const pick = [...new Set(Array.from({ length: Math.min(8, frames.length) }, (_, k) => frames[Math.floor(k * frames.length / Math.min(8, frames.length))]))];
+  const stride = Math.max(1, Math.floor(W * H * pick.length / 400000));
+  const sample = []; for (const i of pick) { const px = await draw(i); for (let p = 0; p < px.length; p += 4 * stride) sample.push(px[p], px[p + 1], px[p + 2], px[p + 3]); }
+  const sArr = new Uint8ClampedArray(sample);
+  let pal, TI, palMatch, format;
+  if (info.alpha) {
+    format = 'rgba4444';
+    pal = G.quantize(sArr, cfg.colors, { format, oneBitAlpha: true, clearAlpha: true, clearAlphaThreshold: 127 });
+    TI = pal.findIndex(c => c[3] === 0); palMatch = pal;
+  } else {
+    format = 'rgb565';
+    palMatch = G.quantize(sArr, cfg.colors - 1, { format });
+    pal = palMatch.concat([[0, 0, 0]]); TI = pal.length - 1;   // last slot = "unchanged" pixels
+  }
+  const depth = Math.max(2, Math.ceil(Math.log2(pal.length)));
+  const enc = G.GIFEncoder();
+  const tol2 = cfg.tol * cfg.tol * 3;
+  let prev = null; const sizes = [];
+  for (let j = 0; j < frames.length; j++) {
+    if (cancelled) throw new Error('cancelado');
+    const i0 = frames[j];
+    let delay = 0; for (let k = i0; k < Math.min(info.n, i0 + cfg.step); k++) delay += info.dur[k];
+    const px = await draw(i0);
+    const idx = G.applyPalette(px, palMatch, format);
+    const before = enc.bytesView().length;
+    if (info.alpha) {
+      enc.writeFrame(idx, W, H, { palette: j ? undefined : pal, delay: Math.max(20, delay), transparent: TI >= 0, transparentIndex: Math.max(0, TI), dispose: 2, colorDepth: depth, repeat: 0 });
+    } else {
+      if (prev) {
+        for (let p = 0, q = 0; p < idx.length; p++, q += 4) {
+          const pi = prev[p];
+          if (idx[p] === pi) { idx[p] = TI; continue; }
+          if (tol2) { const c = palMatch[pi], dr = px[q] - c[0], dg = px[q + 1] - c[1], db = px[q + 2] - c[2]; if (dr * dr + dg * dg + db * db <= tol2) { idx[p] = TI; continue; } }
+          prev[p] = idx[p];
+        }
+      } else prev = idx.slice();
+      enc.writeFrame(idx, W, H, { palette: j ? undefined : pal, delay: Math.max(20, delay), transparent: j > 0, transparentIndex: TI, dispose: 1, colorDepth: depth, repeat: 0 });
+    }
+    sizes.push(enc.bytesView().length - before);
+    if (onFrame) { onFrame(j + 1, frames.length); if (j % 4 === 3) await tick(); }
+  }
+  enc.finish();
+  return { bytes: enc.bytes(), sizes, W, H };
+}
+
+const outFrames = step => { const a = []; for (let i = 0; i < info.n; i += step) a.push(i); return a; };
+
+// Fast size estimate from a few short runs of consecutive frames
+async function gifEstimate(cfg) {
+  const all = outFrames(cfg.step);
+  if (all.length <= 24) return (await gifEncode(cfg, all)).bytes.length;
+  const segs = 3, L = 5, firsts = [], rest = [];
+  for (let s = 0; s < segs; s++) {
+    const st = Math.floor(s * (all.length - L) / (segs - 1));
+    const r = await gifEncode(cfg, all.slice(st, st + L));
+    firsts.push(r.sizes[0]); rest.push(...r.sizes.slice(1));
+  }
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  return 800 + avg(firsts) + avg(rest) * (all.length - 1) * 1.05;
+}
+
+const PROFILES = [
+  { colors: 256, tol: 2, step: 1, keep: 0.8 },
+  { colors: 128, tol: 6, step: 1, keep: 0.7 },
+  { colors: 96, tol: 10, step: 2, keep: 0.6 },
+  { colors: 64, tol: 14, step: 2, keep: 0.45 },
+  { colors: 48, tol: 18, step: 3, keep: 0 }
+];
+
+function gifCap() {
+  const m = +$('gmax').value, big = Math.max(info.w, info.h);
+  return Math.min(1, m ? m / big : 1);
+}
+
+async function runGif() {
+  const target = targetBytes() * 0.97;
+  startWork('Buscando la mejor combinación de tamaño, colores y cuadros…', 'intento');
+  const start = performance.now();
+  const cap = gifCap(), minScale = Math.min(cap, 32 / Math.max(info.w, info.h));
+  const el = () => (performance.now() - start) / 1000;
+  let best = null, tries = 0;
+  const totalTries = PROFILES.length * 6;
+  for (const pr of PROFILES) {
+    if (info.n < 3 && pr.step > 1) continue;
+    const step = Math.min(pr.step, Math.max(1, Math.floor(info.n / 2)));
+    const cfg = s => ({ scale: s, step, colors: pr.colors, tol: pr.tol });
+    let lo = minScale, hi = cap, fit = null;
+    tries++; progress(tries / totalTries * 0.35, el(), String(tries));
+    if (await gifEstimate(cfg(hi)) <= target) fit = hi;
+    else {
+      for (let it = 0; it < 5; it++) {
+        const mid = Math.sqrt(lo * hi);
+        tries++; progress(Math.min(0.35, tries / totalTries * 0.35), el(), String(tries));
+        if (await gifEstimate(cfg(mid)) <= target) { fit = mid; lo = mid; } else hi = mid;
+      }
+    }
+    if (fit) { best = cfg(fit); if (fit >= pr.keep * cap) break; }
+  }
+  if (!best) best = { scale: minScale, step: Math.min(3, info.n), colors: 32, tol: 20 };
+
+  // Full encode; shrink if it came out too big, grow once if there is plenty of room left
+  let res = null, cfgUsed = best, grew = false;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    $('phase').textContent = attempt ? 'Ajustando al peso elegido…' : 'Creando el GIF…';
+    const base = 0.35 + attempt * 0.1;
+    const r = await gifEncode(best, outFrames(best.step), (j, N) => progress(Math.min(0.99, base + (1 - base) * j / N), el(), (attempt + 1) + ''));
+    const size = r.bytes.length, fits = size <= targetBytes();
+    if (fits || !res || res.bytes.length > targetBytes()) { res = r; cfgUsed = best; }
+    if (fits) {
+      if (grew || size >= target * 0.85 || best.scale >= cap) break;
+      grew = true;
+      best = { ...best, scale: Math.min(cap, best.scale * Math.sqrt(target / size) * 0.98) };
+    } else {
+      if (grew || best.scale <= minScale) break;
+      best = { ...best, scale: Math.max(minScale, best.scale * Math.sqrt(target / size) * 0.97) };
+    }
+  }
+  best = cfgUsed;
+  const blob = new Blob([res.bytes], { type: 'image/gif' });
+  const outName = file.name.replace(/\.[^.]+$/, '') + ' - comprimido.gif';
+  const fps = n => Math.round(n / (info.total / 1000));
+  showResult(blob.size, `Pasó de ${fmt(file.size)} a ${fmt(blob.size)} en ${t(el())}: ${res.W}×${res.H}, ${best.colors} colores, ${outFrames(best.step).length} cuadros${best.step > 1 ? ` (de ${info.n})` : ''}.` + (blob.size > targetBytes() ? ' No logré bajarlo más sin que quede irreconocible.' : ''), blob, outName);
+  $('cmp').classList.remove('hidden');
+  $('imgA').src = url(file); $('capA').textContent = `Original · ${fmt(file.size)} · ${info.w}×${info.h}`;
+  $('imgB').src = url(blob); $('capB').textContent = `Comprimido · ${fmt(blob.size)} · ${res.W}×${res.H}`;
+}
+
+// ---------- plan ----------
+function plan() {
+  $('pSize').textContent = tgtLabel();
+  const w = $('pWarn'); w.className = 'note'; w.textContent = '';
+  if (!info) { $('pDet').textContent = 'Elige un archivo para ver los detalles.'; return; }
+  const tb = targetBytes(), red = Math.max(0, Math.round((1 - tb / file.size) * 100));
+  if (kind === 'video') {
+    const s = videoSettings();
+    $('pDet').innerHTML = `Video a <b>${s.W}×${s.H}</b>, <b>${kbps(s.video)}</b>` + (s.audio ? ` · Audio <b>${kbps(s.audio)}</b>` : ' · Sin audio') + `<br>Original: ${esc(fmt(file.size))} → se reduce cerca de <b>${red} %</b>`;
+    if (s.tooSmall) { w.textContent = 'Con un peso tan bajo para esta duración la imagen se verá muy borrosa. Si puedes, elige un peso mayor.'; w.classList.add('bad'); }
+  } else {
+    const cap = gifCap();
+    $('pDet').innerHTML = `Original: <b>${info.w}×${info.h}</b>, ${info.n} cuadros, ${esc(fmt(file.size))}<br>Se reduce cerca de <b>${red} %</b>` + (cap < 1 ? ` · como máximo <b>${Math.round(info.w * cap)}×${Math.round(info.h * cap)}</b>` : '');
+    if (tb < 60 * KiB) { w.textContent = 'Un peso tan bajo obliga a dejar el GIF muy pequeño o con pocos cuadros.'; w.classList.add('bad'); }
+  }
+  if (tb >= file.size * 0.95) { w.textContent = 'El archivo ya pesa eso o menos: no hace falta comprimirlo. Elige un peso menor.'; w.classList.add('bad'); }
+}
+
+// ---------- run ----------
+$('go').addEventListener('click', run);
+$('cancel').addEventListener('click', async () => { cancelled = true; $('cancel').disabled = true; $('cancel').textContent = 'Cancelando…'; try { conv && await conv.cancel(); } catch (e) {} });
+$('again').addEventListener('click', () => { resetResult(); clearUrls(); $('file').value = ''; file = null; info = null; drop.classList.remove('hidden'); $('fileinfo').classList.add('hidden'); $('go').disabled = true; plan(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
+
+function resetResult() { $('result').classList.add('hidden'); $('cmp').classList.add('hidden'); $('runerr').classList.add('hidden'); $('ready').classList.remove('hidden'); $('working').classList.add('hidden'); }
+
+function startWork(phase, spdLabel) {
+  $('ready').classList.add('hidden'); $('working').classList.remove('hidden'); $('runerr').classList.add('hidden');
+  $('phase').textContent = phase; $('sSpdL').textContent = spdLabel;
+  $('cancel').disabled = false; $('cancel').textContent = 'Cancelar';
+  progress(0, 0, '—');
+}
+
+async function run() {
+  if (!info || busy) return;
+  busy = true; cancelled = false; $('change').disabled = true;
+  try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  try {
+    const r = kind === 'gif' ? await runGif() : await runVideo(videoSettings());
+    if (r === 'aborted') return;
+  } catch (e) {
+    console.error(e);
+    $('working').classList.add('hidden'); $('ready').classList.remove('hidden');
+    if (!cancelled) {
+      $('runerr').textContent = (e && /navegador/.test(e.message)) ? e.message : 'Algo falló al comprimir: ' + (e && e.message || e) + '. Prueba con otro peso u otra resolución, o con Chrome/Edge.';
+      $('runerr').classList.remove('hidden');
+    }
+  } finally {
+    busy = false; $('change').disabled = false;
+    try { wake && await wake.release(); } catch (e) {} wake = null;
+  }
+}
+
+function showResult(size, text, blob, name) {
+  $('rTitle').textContent = '¡Listo! Ahora pesa ' + fmt(size);
+  $('rText').textContent = text;
+  const a = $('dl');
+  if (blob) { a.href = url(blob); a.download = name; a.textContent = 'Descargar (' + fmt(size) + ')'; a.classList.remove('hidden'); a.click(); }
+  else a.classList.add('hidden');
+  $('working').classList.add('hidden'); $('result').classList.remove('hidden');
+}
+
+function progress(p, el, spd) {
+  const pct = Math.min(100, p * 100);
+  $('fill').style.width = pct.toFixed(1) + '%';
+  $('bar').setAttribute('aria-valuenow', Math.round(pct));
+  $('sPct').textContent = Math.floor(pct) + ' %';
+  $('sEl').textContent = t(el);
+  $('sLeft').textContent = p > 0.02 && el > 3 ? t(el * (1 - p) / p) : 'calculando…';
+  $('sSpd').textContent = spd;
+}
+
+renderChips(); plan();
+}
+</script>
+</body>
+</html>

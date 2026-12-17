@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Compresor de video y GIF</title>
-<meta name="description" content="Comprime videos y GIFs gratis, sin subirlos a ningún sitio y sin límite de tamaño. Mantiene la calidad: reduce un episodio de 1 GB a unos 300 MB casi sin diferencia.">
+<meta name="description" content="Comprime videos, GIFs e imágenes gratis, sin subirlos a ningún sitio y sin límite de tamaño. Quita fondos, mejora fotos, une y recorta videos. Reduce un episodio de 1 GB a unos 300 MB casi sin diferencia.">
 <link rel="canonical" href="https://pancracio38.github.io/compresor/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Compresor de video y GIF">
 <meta property="og:title" content="Compresor de video y GIF — gratis, sin subir nada">
-<meta property="og:description" content="Reduce el peso de videos y GIFs en tu propio dispositivo, sin límite de tamaño y sin perder calidad.">
+<meta property="og:description" content="Reduce el peso de videos, GIFs e imágenes, quita fondos y mejora fotos en tu propio dispositivo, sin límite de tamaño.">
 <meta property="og:url" content="https://pancracio38.github.io/compresor/">
 <meta property="og:image" content="https://pancracio38.github.io/compresor/og.png">
 <meta property="og:image:width" content="1200">
@@ -160,6 +160,37 @@ select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px
 .gifcmp img{max-width:100%;max-height:260px;border-radius:6px}
 .gifcmp figcaption{font-size:14px;color:#3a3a3a;margin-top:4px}
 
+/* recortar zona */
+#cropbox{margin-top:14px;background:var(--card);border-radius:14px;padding:16px}
+.crophead{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.crophead h3{margin:0;font-size:18px}
+#cropAsp{margin:14px 0 12px}
+#cropStage{position:relative;touch-action:none;user-select:none;cursor:crosshair;overflow:hidden;border-radius:8px;background:#000;max-width:960px}
+#cropCv{display:block;width:100%;height:auto}
+#cropRect{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move;box-sizing:border-box}
+#cropRect i{position:absolute;width:24px;height:24px;background:#fff;border-radius:50%;border:3px solid var(--accent)}
+#cropRect i[data-h=nw]{left:-13px;top:-13px;cursor:nwse-resize}
+#cropRect i[data-h=ne]{right:-13px;top:-13px;cursor:nesw-resize}
+#cropRect i[data-h=sw]{left:-13px;bottom:-13px;cursor:nesw-resize}
+#cropRect i[data-h=se]{right:-13px;bottom:-13px;cursor:nwse-resize}
+/* mis ajustes */
+.favbox{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 18px;padding:12px 14px;border:1px dashed var(--line);border-radius:14px}
+.favbox .lbl{margin:0}
+.fav{display:inline-flex;align-items:center}
+.fav .mini{min-height:36px;padding:4px 8px}
+#favForm{display:inline-flex;gap:8px;align-items:center}
+#favName{min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:180px}
+.extra{margin-top:16px}
+#bgColor{width:64px;min-height:44px;padding:2px;border-radius:10px;border:1px solid var(--line);background:var(--bg);margin-top:8px}
+.checker figure{background:repeating-conic-gradient(#e3e3e3 0 25%,#fff 0 50%) 0 0/20px 20px}
+/* historial */
+#hist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+#hist li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:baseline;background:var(--card);border-radius:10px;padding:8px 12px;font-size:14px}
+#hist .hd{color:var(--mute)}
+#hist .hn{overflow-wrap:anywhere;font-weight:500}
+#hist .hm{color:var(--mute);text-align:right}
+@media(max-width:620px){#hist li{grid-template-columns:minmax(0,1fr)}#hist .hm{text-align:left}}
+
 /* preguntas */
 #faq details{border-top:1px solid var(--line);padding:4px 0}
 #faq summary{cursor:pointer;font-weight:600;padding:12px 0;min-height:44px}
@@ -181,8 +212,8 @@ footer p{margin:6px 0}
 <div id="nosupport" class="warn hidden" data-th="noSupport">Este navegador no puede comprimir. Abre la página en <b>Google Chrome</b> o <b>Microsoft Edge</b> actualizados.</div>
 
 <section class="step">
-<h2><span class="n">1</span><span data-t="s1">Elige tus videos o GIFs</span></h2>
-<input type="file" id="file" multiple accept="video/*,image/gif,.mp4,.mov,.mkv,.webm,.gif,.avi,.m4v" class="hidden">
+<h2><span class="n">1</span><span data-t="s1">Elige tus videos, GIFs o imágenes</span></h2>
+<input type="file" id="file" multiple accept="video/*,image/*,.mp4,.mov,.mkv,.webm,.gif,.avi,.m4v,.jpg,.jpeg,.png,.webp" class="hidden">
 <label id="drop" for="file" tabindex="0">
 <strong data-t="dropMain">Haz clic aquí o arrastra los archivos</strong>
 <span data-t="dropSub">Videos MP4, MOV, MKV o WebM · GIFs animados · puedes elegir varios</span>
@@ -195,7 +226,7 @@ footer p{margin:6px 0}
 
 <div id="trimbox" class="hidden">
 <h3 data-t="trimTitle">Recortar (opcional)</h3>
-<p class="note" style="margin:0" data-t="trimHelp">Mueve los extremos para quedarte solo con la parte que quieres. Recortar también baja el peso.</p>
+<p class="note" style="margin:0" id="trimHelp"></p>
 <div class="frames">
 <figure><canvas id="fa" width="320" height="180"></canvas><figcaption><label for="ta" data-t="start">Inicio</label><input id="ta" inputmode="decimal"></figcaption></figure>
 <figure><canvas id="fb" width="320" height="180"></canvas><figcaption><label for="tb" data-t="end">Fin</label><input id="tb" inputmode="decimal"></figcaption></figure>
@@ -204,17 +235,24 @@ footer p{margin:6px 0}
 <input type="range" id="ra" min="0" value="0" aria-label="Inicio"><input type="range" id="rb" min="0" value="0" aria-label="Fin"></div>
 <div class="trimfoot"><span id="trimLen"></span><button class="link" id="trimAll" data-t="trimAll">Usar el video completo</button></div>
 </div>
+<div id="cropbox" class="hidden">
+<div class="crophead"><div><h3 data-t="cropTitle">Recortar zona (opcional)</h3><p class="note" style="margin:0" id="cropSum"></p></div><button class="mini" id="cropToggle" aria-expanded="false" aria-controls="cropBody"></button></div>
+<div id="cropBody" class="hidden">
+<div class="chips" id="cropAsp" role="group" aria-label="Proporción"></div>
+<div id="cropStage"><canvas id="cropCv" width="640" height="360"></canvas><div id="cropRect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+<p class="note" data-t="cropHelp">Arrastra el recuadro para moverlo, o sus esquinas para cambiar el tamaño. Lo que queda afuera se quita. También puedes dibujar uno nuevo.</p>
+<div class="trimfoot"><button class="link" id="cropAuto" data-t="cropAuto">Quitar bordes negros automáticamente</button><button class="link" id="cropReset" data-t="cropReset">Sin recorte</button></div>
+</div>
+</div>
 <p id="readerr" class="warn hidden"></p>
 </section>
 
 <section class="step" id="step2">
 <h2><span class="n">2</span><span data-t="s2">Elige qué hacer</span></h2>
+<div class="favbox" id="favBox"><span class="lbl" data-t="favTitle">Mis ajustes</span><div class="chips" id="favs"></div><span class="note" style="margin:0" id="favEmpty" data-t="favEmpty">Guarda las opciones que más usas para repetirlas con un clic.</span>
+<button class="link" id="favSave" data-t="favSave">Guardar los ajustes actuales</button><span id="favForm" class="hidden"><input id="favName" maxlength="30" aria-label="Nombre"><button class="mini dark" id="favOk" data-t="save">Guardar</button></span></div>
 <div id="actionBox">
-<div class="chips seg" id="action" role="group" aria-label="Qué hacer">
-<button class="chip" data-a="compress" aria-pressed="true"><span data-t="aCompress">Comprimir video</span><small data-t="aCompressS">MP4 más liviano</small></button>
-<button class="chip" data-a="gif" aria-pressed="false"><span data-t="aGif">Convertir en GIF</span><small data-t="aGifS">hasta 30 segundos</small></button>
-<button class="chip" data-a="audio" aria-pressed="false"><span data-t="aAudio">Sacar solo el audio</span><small data-t="aAudioS">M4A para cualquier celular</small></button>
-</div>
+<div class="chips seg" id="action" role="group" aria-label="Qué hacer"></div>
 </div>
 <div id="vmodeBox">
 <div class="chips seg" id="vmode" role="group" aria-label="Prioridad">
@@ -279,10 +317,45 @@ footer p{margin:6px 0}
 </select>
 <p class="note" data-t="gHelp">La app prueba combinaciones de tamaño, colores y cuadros, y se queda con la que mejor se ve sin pasarse del peso.</p>
 </div>
+<div id="imgcopts" class="hidden">
+<label class="lbl" for="imgFmt" data-t="format">Formato</label>
+<select id="imgFmt"><option value="webp" data-t="imgWebp">WebP (el más liviano)</option><option value="jpeg" data-t="imgJpg">JPG (se abre en todos lados)</option><option value="png" data-t="imgPng">PNG (sin pérdida, pesa más)</option></select>
+<label class="lbl" for="imgMax" style="margin-top:16px" data-t="imgMaxL">Tamaño máximo</label>
+<select id="imgMax"><option value="0" data-t="imgOrig">El original</option><option value="3840">3840 px (4K)</option><option value="1920">1920 px (Full HD)</option><option value="1280">1280 px</option><option value="800">800 px</option></select>
+<p class="note" data-t="imgHelp">Prueba varias calidades y se queda con la mejor que entra en el peso. Si no alcanza, achica la imagen.</p>
 </div>
 </div>
+</div>
+<div id="fxBox" class="two extra">
+<div><label class="lbl" for="speed" data-t="speedL">Velocidad</label>
+<select id="speed"><option value="0.5" data-t="sp05">0.5× (cámara lenta)</option><option value="0.75">0.75×</option><option value="1" selected data-t="sp1">Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2" data-t="sp2">2× (el doble de rápido)</option></select></div>
+<div id="afxWrap"><label class="lbl" for="afx" data-t="afxL">Mejorar el audio</label>
+<select id="afx"><option value="none" data-t="afxNone">No tocar</option><option value="norm" data-t="afxNorm">Volumen parejo</option><option value="clean" data-t="afxClean">Volumen parejo y menos ruido</option></select></div>
+</div>
+<label class="check hidden" id="mergeBox"><input type="checkbox" id="merge"><span data-t="mergeL">Unir todos los videos en uno solo, en el orden de la lista</span></label>
+<div id="bgopts" class="two extra hidden">
+<div><label class="lbl" for="bgModel" data-t="bgModelL">Tipo de imagen</label>
+<select id="bgModel"><option value="bg" data-t="bgPhoto">Foto</option><option value="anime" data-t="bgAnime">Dibujo o anime</option></select></div>
+<div><label class="lbl" for="bgFill" data-t="bgFillL">Fondo nuevo</label>
+<select id="bgFill"><option value="none" data-t="fillNone">Transparente (PNG)</option><option value="#ffffff" data-t="fillWhite">Blanco</option><option value="#000000" data-t="fillBlack">Negro</option><option value="custom" data-t="fillCustom">Otro color…</option></select>
+<input type="color" id="bgColor" value="#b8f5d0" class="hidden" aria-label="Color"></div>
+</div>
+<div id="upopts" class="extra hidden">
+<label class="lbl" for="upScale" data-t="upL">Agrandar</label>
+<select id="upScale" style="max-width:320px"><option value="2" data-t="up2">2 veces (recomendado)</option><option value="4" data-t="up4">4 veces</option></select>
+<p class="note" data-t="upHelp">La inteligencia artificial rellena los detalles: los bordes quedan nítidos en vez de borrosos. Sirve para fotos pequeñas, capturas y dibujos.</p>
+</div>
+<div id="frameopts" class="two extra hidden">
+<div><label class="lbl" for="frMode" data-t="frModeL">Qué sacar</label>
+<select id="frMode"><option value="one" data-t="frOne">Un cuadro (el del inicio del recorte)</option><option value="sheet" data-t="frSheet">Hoja con 16 miniaturas</option><option value="many" data-t="frMany">Un cuadro cada cierto tiempo</option></select>
+<div id="frEveryWrap" style="margin-top:12px"><label class="lbl" for="frEvery" data-t="frEveryL">Cada</label>
+<select id="frEvery"><option value="1" data-t="ev1">1 segundo</option><option value="2" data-t="ev2">2 segundos</option><option value="5" selected data-t="ev5">5 segundos</option><option value="10" data-t="ev10">10 segundos</option><option value="30" data-t="ev30">30 segundos</option></select></div></div>
+<div><label class="lbl" for="frFmt" data-t="format">Formato</label>
+<select id="frFmt"><option value="jpg">JPG</option><option value="png" data-t="frPng">PNG (sin pérdida)</option><option value="webp">WebP</option></select></div>
+</div>
+<p class="note hidden" id="aiNote"></p>
 <p class="note hidden" id="audioNote" data-t="audioNote">Se guarda el audio en M4A (AAC), que se abre en cualquier celular, PC o editor. Si el audio ya es AAC, se copia tal cual, sin perder calidad.</p>
-<p class="note hidden" id="applyAll" data-t="applyAll">Estas opciones se aplican a todos los videos de la lista.</p>
+<p class="note hidden" id="applyAll" data-t="applyAll">Estas opciones se aplican a todos los archivos del mismo tipo en la lista.</p>
 <div class="plan">
 <div class="res"><div id="pLbl"></div><div class="big" id="pSize">—</div></div>
 <div class="det" id="pDet"></div>
@@ -295,6 +368,8 @@ footer p{margin:6px 0}
 <div id="ready">
 <button class="go" id="go" disabled>Comprimir</button>
 <p class="note" id="readyNote"></p>
+<label class="check" id="notifyBox"><input type="checkbox" id="notify"><span data-t="notifyL">Avisarme cuando termine, aunque esté en otra pestaña</span></label>
+<p class="note" id="notifyNote"></p>
 </div>
 <div id="working" class="hidden">
 <p id="fileN"></p>
@@ -326,6 +401,13 @@ footer p{margin:6px 0}
 </div>
 </section>
 
+<section class="step hidden" id="histSec">
+<h2 data-t="histTitle">Historial</h2>
+<p class="note" style="margin:0" data-t="histNote">Solo se guarda en este dispositivo: nombres y pesos, nunca los archivos.</p>
+<ul id="hist"></ul>
+<button class="link" id="histClear" data-t="histClear">Borrar historial</button>
+</section>
+
 <section class="step" id="faq">
 <h2 data-t="faqTitle">Preguntas frecuentes</h2>
 <details><summary data-t="f1q">¿Se suben mis videos a algún servidor?</summary><p data-t="f1a">No. Todo se procesa en tu propio dispositivo con el navegador. Tus archivos nunca salen de tu computadora o celular, y la página funciona incluso sin internet una vez abierta.</p></details>
@@ -334,12 +416,14 @@ footer p{margin:6px 0}
 <details><summary data-t="f4q">¿Qué navegador conviene?</summary><p data-t="f4a">Google Chrome es el más rápido, porque usa la tarjeta gráfica para HEVC. Microsoft Edge funciona con AV1, algo más lento. En el celular, Chrome en Android. Safari y Firefox pueden tener funciones limitadas.</p></details>
 <details><summary data-t="f5q">El video comprimido no se abre en mi televisor o celular</summary><p data-t="f5a">Algunos equipos antiguos no leen HEVC o AV1. Comprímelo de nuevo eligiendo el formato “Compatible con todo (H.264)”, que se abre en cualquier lado.</p></details>
 <details><summary data-t="f6q">¿Se conservan los subtítulos?</summary><p data-t="f6a">Los subtítulos que vienen dentro del archivo (por ejemplo, en un MKV de anime) todavía no se conservan, porque el MP4 que crea la app no los admite. Si son importantes, guarda también el original.</p></details>
+<details><summary data-t="f8q">¿Cómo funciona “Quitar fondo” y “Mejorar calidad”?</summary><p data-t="f8a">Usan inteligencia artificial que corre en tu propio dispositivo, con la tarjeta gráfica (WebGPU). La primera vez se descarga el modelo (84 MB para quitar fondos, 5 MB para mejorar); después queda guardado y funciona sin internet. Tus imágenes nunca se suben.</p></details>
+<details><summary data-t="f9q">¿Puedo mandar un video desde la galería del celular?</summary><p data-t="f9a">Sí, en Android: instala la app con “Instalar app” y luego, desde la galería, WhatsApp o cualquier app, toca Compartir → Compresor. El archivo se abre aquí listo para trabajar.</p></details>
 <details><summary data-t="f7q">¿Es gratis? ¿Tiene marca de agua?</summary><p data-t="f7a">Es gratis, sin cuenta y sin marca de agua. Puedes instalarla como app con el botón “Instalar app”.</p></details>
 </section>
 </main>
 <footer class="wrap">
-<p><span data-t="version">Versión</span> <span id="ver">2.0</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
-<p><span data-t="credits">Hecho con</span> <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0) <span data-t="and">y</span> <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT). <span data-t="fonts">Letras Inter y Space Grotesk (OFL).</span> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
+<p><span data-t="version">Versión</span> <span id="ver">3.0</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
+<p><span data-t="credits">Hecho con</span> <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0) <span data-t="and">y</span> <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT). <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> (MIT), <span data-t="models">modelos</span> <a href="https://github.com/xuebinqin/DIS" target="_blank" rel="noopener">IS-Net</a> (Apache-2.0, <span data-t="exportBy">exportado por</span> <a href="https://huggingface.co/imgly/isnet-general-onnx" target="_blank" rel="noopener">IMG.LY</a>), <a href="https://github.com/SkyTNT/anime-segmentation" target="_blank" rel="noopener">IS-Net anime</a> (Apache-2.0) <span data-t="and">y</span> <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN</a> (BSD-3). <span data-t="fonts">Letras Inter y Space Grotesk (OFL).</span> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
 </footer>
 
 <script src="i18n.js"></script>

@@ -1,6 +1,6 @@
 // Primero intenta internet (así siempre llega la última versión); si no hay señal, usa lo guardado.
 const CACHE = 'compresor';
-const BASE = ['./', './index.html', './manifest.json', './mediabunny.js', './gifenc.js', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const BASE = ['./', './index.html', './app.js', './i18n.js', './manifest.json', './mediabunny.js', './gifenc.js', './fuentes/Inter.woff2', './fuentes/SpaceGrotesk.woff2', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)));
   self.skipWaiting();

@@ -6,6 +6,8 @@ App web instalable (PWA) que reduce el peso de videos, GIFs e imágenes en el pr
 
 ## Qué hace
 
+- **Primero se elige qué hacer** (comprimir, convertir, recortar y editar, mejorar calidad, quitar fondo, hacer un GIF, unir videos, sacar el audio o sacar fotos) y después se eligen los archivos; solo aparecen las opciones de ese objetivo.
+- **Convertir formato**: fotos HEIC/HEIF (iPhone, Pinterest), AVIF, TIFF, SVG, ICO, BMP, WebP, PNG y JPG a JPG, PNG, WebP, GIF, BMP, ICO o PDF (varias imágenes en un solo PDF); videos MP4, MOV, MKV y WebM entre sí (si el códec cabe, se copia sin volver a comprimir) o a GIF, MP3, M4A, WAV u OGG; audio MP3, WAV, M4A, OGG y FLAC entre sí; GIF a MP4 o WebM.
 - **Comprimir video**, con dos modos:
   - *Lo más liviano sin que se note* (predeterminado): calidad constante, como hacen los que publican anime. Antes de empezar estima cuánto pesará.
   - *Un peso máximo*: prueba unos tramos del video y elige la mejor calidad que entra en ese peso; si no alcanza, baja la resolución en vez de llenar la imagen de bloques.
@@ -36,6 +38,7 @@ Se publica con GitHub Pages desde la rama `main`: cada cambio que se sube aparec
 [Mediabunny](https://github.com/Vanilagy/mediabunny) 1.66.7 (MPL-2.0), [gifenc](https://github.com/mattdesl/gifenc) 1.0.3 (MIT), [ONNX Runtime Web](https://onnxruntime.ai) 1.31.1 (MIT), letras Inter y Space Grotesk (SIL OFL).
 
 Modelos en `modelos/`:
+- `lib/heic-to.js`: [heic-to](https://github.com/hoppergee/heic-to) con [libheif](https://github.com/strukturag/libheif) (LGPL-3.0, sin modificar). `lib/UTIF.js`: [UTIF.js](https://github.com/photopea/UTIF.js) (MIT). `lib/mp3-encoder.js`: [@mediabunny/mp3-encoder](https://github.com/Vanilagy/mediabunny) (MPL-2.0) con LAME (LGPL). Se cargan solo cuando hacen falta.
 - `isnet-general.onnx`: [IS-Net / DIS](https://github.com/xuebinqin/DIS) (Apache-2.0), exportado por [IMG.LY](https://huggingface.co/imgly/isnet-general-onnx).
 - `isnet-anime.onnx`: [anime-segmentation](https://github.com/SkyTNT/anime-segmentation) de SkyTNT (Apache-2.0), versión ONNX de [BritishWerewolf/IS-Net-Anime](https://huggingface.co/BritishWerewolf/IS-Net-Anime) pasada a fp16.
 - `realesr-general-x4v3.onnx`: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD-3-Clause).

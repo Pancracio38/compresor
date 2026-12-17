@@ -1,7 +1,7 @@
 {
   "name": "Compresor de video, GIF e imágenes",
   "short_name": "Compresor",
-  "description": "Reduce el peso de videos, GIFs e imágenes, quita fondos y mejora fotos en tu propio dispositivo, sin subir nada.",
+  "description": "Comprime, convierte (HEIC a JPG, MOV a MP4, video a MP3…), recorta y mejora videos, GIFs, fotos y audio en tu propio dispositivo, sin subir nada.",
   "lang": "es-PE",
   "start_url": "./",
   "scope": "./",
@@ -41,8 +41,11 @@
           "accept": [
             "video/*",
             "image/*",
+            "audio/*",
             ".mkv",
-            ".gif"
+            ".gif",
+            ".heic",
+            ".heif"
           ]
         }
       ]

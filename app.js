@@ -25,29 +25,70 @@ const setHTML = (el, html) => { if (el._html !== html) { el._html = html; el.inn
 
 // ---------- estado ----------
 let items = [], sel = null, uid = 0, busy = false, cancelled = false, conv = null, sampConv = null, wake = null, lock = Promise.resolve();
-const ACT0 = { video: 'compress', gif: 'gif', img: 'bg' };
-const opt = { act: { ...ACT0 }, vmode: 'q', qual: 'media', vt: { v: 300, u: 'MB' }, gt: { v: 10, u: '%' }, imt: { v: 500, u: 'KB' } };
+const CV0 = { video: 'mp4', audio: 'mp3', img: 'jpg', gif: 'mp4' };
+const opt = { vmode: 'q', qual: 'media', vt: { v: 300, u: 'MB' }, gt: { v: 10, u: '%' }, imt: { v: 500, u: 'KB' }, cv: { ...CV0 }, af: 'mp3' };
+// Primero se elige qué hacer (el objetivo); cada tipo de archivo tiene su trabajo para ese objetivo
+let goal = null;
+const GOALS = {
+  compress: { video: 'compress', gif: 'gif', img: 'img', audio: 'acomp' },
+  convert: { video: 'vconv', gif: 'gconv', img: 'iconv', audio: 'audio' },
+  edit: { video: 'compress', img: 'iedit', gif: 'gedit' },
+  up: { img: 'up' },
+  bg: { img: 'bg', gif: 'gifbg' },
+  gif: { video: 'gif' },
+  merge: { video: 'compress' },
+  audio: { video: 'audio', audio: 'audio' },
+  frames: { video: 'frames' }
+};
+const GOAL_LIST = ['compress', 'convert', 'edit', 'up', 'bg', 'gif', 'merge', 'audio', 'frames'];
+const ICON = {
+  compress: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  convert: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
+  edit: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6 20 18M8.6 16.4 20 6"/>',
+  up: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  bg: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/><path d="M2 6V2h4M18 2h4v4M2 18v4h4M22 18v4h-4" stroke-dasharray="2 2"/>',
+  gif: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M9.5 10H8a1.5 1.5 0 0 0-1.5 1.5v1A1.5 1.5 0 0 0 8 14h1.5v-2M12.5 10v4M15.5 14v-4h2.5M15.5 12h2"/>',
+  merge: '<path d="M6 3v5a6 6 0 0 0 6 6 6 6 0 0 1 6 6v1M18 3v5a6 6 0 0 1-6 6"/>',
+  audio: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  frames: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.8"/><path d="M3 17l5-5 4 4 3-3 6 6"/>'
+};
+const icon = g => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[g]}</svg>`;
+const AUDIO_OUT = ['mp3', 'm4a', 'wav', 'ogg', 'flac'];
+const STILL_OUT = ['png', 'jpg', 'webp'];
 const CHIPS = {
   video: [[10, 'MB', 'chipDiscord'], [25, 'MB', 'chipMail'], [50, 'MB', ''], [100, 'MB', ''], [300, 'MB', ''], [50, '%', 'chipOrig']],
   gif: [[256, 'KB', 'chipEmoji'], [512, 'KB', 'chipSticker'], [1, 'MB', ''], [2, 'MB', ''], [5, 'MB', ''], [8, 'MB', 'chipProfile'], [10, '%', 'chipOrig']],
   img: [[100, 'KB', 'chipWeb'], [200, 'KB', ''], [500, 'KB', ''], [1, 'MB', ''], [2, 'MB', ''], [50, '%', 'chipOrig']]
 };
-// Qué se puede hacer con cada tipo de archivo
-const ACTIONS = {
-  video: [['compress', 'aCompress', 'aCompressS'], ['gif', 'aGif', 'aGifS'], ['audio', 'aAudio', 'aAudioS'], ['frames', 'aFrames', 'aFramesS']],
-  gif: [['gif', 'aGifC', 'aGifCS'], ['gifbg', 'aBg', 'aBgGifS']],
-  img: [['bg', 'aBg', 'aBgS'], ['up', 'aUp', 'aUpS'], ['img', 'aImg', 'aImgS']]
-};
-const jobOf = it => (it && it.kind && opt.act[it.kind]) || 'compress';   // compress | gif | audio | frames | gifbg | bg | up | img
-const gifJob = it => { const j = jobOf(it); return j === 'gif' || j === 'gifbg'; };
+// compress | edit(=compress) | gif | gifbg | gedit | audio | acomp | frames | vconv | gconv | bg | up | img | iconv | iedit | null (no aplica)
+function jobOf(it) {
+  if (!it || !it.kind || !goal) return null;
+  let j = GOALS[goal][it.kind] || null;
+  if (j === 'vconv') { const f = opt.cv.video; j = f === 'gif' ? 'gif' : AUDIO_OUT.includes(f) ? 'audio' : 'vconv'; }
+  if (j === 'gconv' && STILL_OUT.includes(opt.cv.gif)) j = 'iconv';
+  return j;
+}
+const gifJob = it => ['gif', 'gifbg', 'gedit'].includes(jobOf(it));
 const tgtKey = it => gifJob(it) ? 'gt' : jobOf(it) === 'img' ? 'imt' : 'vt';
 const tgtOf = it => opt[tgtKey(it)];
-const targetBytes = it => { const g = tgtOf(it); return g.u === '%' ? it.file.size * g.v / 100 : g.v * (g.u === 'MB' ? MiB : KiB); };
-const SPEED_JOBS = ['compress', 'gif', 'audio', 'gifbg'];
+const targetBytes = it => { if (jobOf(it) === 'gedit') return Math.max(it.file.size, 200 * KiB); const g = tgtOf(it); return g.u === '%' ? it.file.size * g.v / 100 : g.v * (g.u === 'MB' ? MiB : KiB); };
+const SPEED_JOBS = ['compress', 'gif', 'audio', 'gifbg', 'gedit', 'acomp'];
 const spdOf = it => SPEED_JOBS.includes(jobOf(it)) ? (+$('speed').value || 1) : 1;
-const ctxOf = it => { const i = it.info || {}, cr = it.crop || null; return { file: it.file, info: it.info, a: it.trim ? it.trim.a : 0, b: it.trim ? it.trim.b : (i.dur || 0), get dur() { return Math.max(0.1, this.b - this.a); }, trimmed: !!it.trim && (it.trim.a > 0.05 || it.trim.b < i.dur - 0.05), crop: cr, w: cr ? cr.w : i.w, h: cr ? cr.h : i.h, spd: spdOf(it) }; };
+// En "Recortar y editar" se guarda con la calidad más alta y la resolución original
+const VM = () => goal === 'edit' ? 'q' : opt.vmode;
+const QL = () => goal === 'edit' ? 'alta' : opt.qual;
+const RES = () => goal === 'edit' ? 'orig' : $('res').value;
+const CROP_JOBS = ['compress', 'gif', 'gifbg', 'gedit', 'frames', 'bg', 'up', 'img', 'iedit'];
+const TRIM_JOBS = ['compress', 'gif', 'audio', 'acomp', 'frames', 'vconv'];
+const cropOn = it => CROP_JOBS.includes(jobOf(it));
+const trimOn = it => TRIM_JOBS.includes(jobOf(it));
+const ctxOf = it => { const i = it.info || {}, cr = cropOn(it) ? it.crop || null : null, tr = trimOn(it) ? it.trim : null; return { file: it.file, info: it.info, a: tr ? tr.a : 0, b: tr ? tr.b : (i.dur || 0), get dur() { return Math.max(0.1, this.b - this.a); }, trimmed: !!tr && (tr.a > 0.05 || tr.b < i.dur - 0.05), crop: cr, w: cr ? cr.w : i.w, h: cr ? cr.h : i.h, spd: spdOf(it) }; };
 const cropOpt = c => ({ left: c.x, top: c.y, width: c.w, height: c.h });
-const mergeOn = () => $('merge').checked && opt.act.video === 'compress' && items.filter(x => x.kind === 'video' && x.st !== 'error').length > 1;
+const mergeOn = () => goal === 'merge' && items.filter(x => x.kind === 'video' && x.st !== 'error').length > 1;
+const pdfOn = () => goal === 'convert' && opt.cv.img === 'pdf' && $('pdfOne').checked && items.filter(x => x.kind === 'img' && x.st !== 'error').length > 1;
+// Carga una librería solo cuando hace falta (HEIC, TIFF, MP3)
+const libs = {};
+const loadScript = src => libs[src] || (libs[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete libs[src]; rej(new Error(T('libFailed'))); }; document.head.appendChild(s); }));
 let aiP = null;
 const loadAI = () => aiP || (aiP = import('./ai.js').catch(e => { aiP = null; throw e; }));
 const store = {
@@ -112,19 +153,77 @@ async function isGif(f) {
   try { const h = new Uint8Array(await f.slice(0, 6).arrayBuffer()); return String.fromCharCode(...h).startsWith('GIF8'); } catch (e) { return false; }
 }
 
-const IMG_RE = /\.(png|jpe?g|jfif|webp|bmp|avif)$/i;
+const IMG_RE = /\.(png|jpe?g|jfif|pjpeg|webp|bmp|avif|heic|heif|hif|tiff?|svg|ico|cur)$/i;
+const AUD_RE = /\.(mp3|wav|wave|m4a|aac|ogg|oga|opus|flac|weba)$/i;
+// Nombre corto del formato, para mostrarlo ("HEIC → JPG")
+function fmtLabel(f) {
+  const ext = (/\.([a-z0-9]{2,5})$/i.exec(f.name) || [])[1];
+  const m = { jpeg: 'JPG', jfif: 'JPG', pjpeg: 'JPG', tif: 'TIFF', 'svg+xml': 'SVG', 'x-icon': 'ICO', 'vnd.microsoft.icon': 'ICO', quicktime: 'MOV', 'x-matroska': 'MKV', mpeg: 'MP3', 'x-m4a': 'M4A', wave: 'WAV', 'x-wav': 'WAV', hif: 'HEIF' };
+  const k = (ext || (f.type || '').split('/')[1] || '').toLowerCase();
+  return m[k] || k.toUpperCase();
+}
 async function kindOf(f) {
   if (await isGif(f)) return 'gif';
   if ((f.type && f.type.startsWith('image/')) || IMG_RE.test(f.name)) return 'img';
+  if ((f.type && f.type.startsWith('audio/')) || AUD_RE.test(f.name)) return 'audio';
   return 'video';
 }
+// Abre cualquier imagen: lo que el navegador entiende directo, y si no HEIC/HEIF (iPhone, Pinterest), TIFF o SVG
+async function decodeImage(f) {
+  const head = new Uint8Array(await f.slice(0, 64).arrayBuffer()), str = String.fromCharCode(...head);
+  const isSvg = /svg/i.test(f.type) || /\.svg$/i.test(f.name) || /<svg|<\?xml/i.test(str);
+  if (!isSvg) { try { return await createImageBitmap(f); } catch (e) {} }
+  if (str.slice(4, 8) === 'ftyp' || /\.(heic|heif|hif)$/i.test(f.name) || /hei[cf]/i.test(f.type)) {
+    await loadScript('lib/heic-to.js');
+    return await window.HeicTo({ blob: f, type: 'bitmap' });
+  }
+  if (str.startsWith('II*\0') || str.startsWith('MM\0*')) {
+    await loadScript('lib/UTIF.js');
+    const buf = await f.arrayBuffer(), U = window.UTIF, ifds = U.decode(buf);
+    const ifd = ifds.reduce((a, b) => ((b.t256 || [0])[0] * (b.t257 || [0])[0] > (a.t256 || [0])[0] * (a.t257 || [0])[0] ? b : a), ifds[0]);
+    U.decodeImage(buf, ifd);
+    return await createImageBitmap(new ImageData(new Uint8ClampedArray(U.toRGBA8(ifd).buffer), ifd.width, ifd.height));
+  }
+  if (isSvg) {
+    const url = URL.createObjectURL(f.type ? f : new Blob([f], { type: 'image/svg+xml' }));
+    try {
+      const im = new Image(); im.src = url; await im.decode();
+      let w = im.naturalWidth || 1024, h = im.naturalHeight || 1024; const k = Math.max(1, 1600 / Math.max(w, h)); w = Math.round(w * k); h = Math.round(h * k);
+      const c = new OffscreenCanvas(w, h); c.getContext('2d').drawImage(im, 0, 0, w, h);
+      return await createImageBitmap(c);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  throw new Error('imagen');
+}
 async function imgOpen(f) {
-  const bmp = await createImageBitmap(f);
+  const bmp = await decodeImage(f);
   const w = bmp.width, h = bmp.height, c = new OffscreenCanvas(Math.min(64, w), Math.min(64, h)), cx = c.getContext('2d', { willReadFrequently: true });
   cx.drawImage(bmp, 0, 0, c.width, c.height);
   const px = cx.getImageData(0, 0, c.width, c.height).data; let alpha = false;
   for (let p = 3; p < px.length; p += 4) if (px[p] < 250) { alpha = true; break; }
-  return { bmp, w, h, alpha };
+  return { bmp, w, h, alpha, fmt: fmtLabel(f) };
+}
+// Miniatura propia (sirve también para HEIC o TIFF, que el navegador no muestra)
+async function bmpThumb(bmp) {
+  const k = Math.min(1, 320 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}
+async function audioOpen(f) {
+  const input = mkInput(f);
+  try {
+    const tracks = await input.getAudioTracks();
+    if (!tracks.length) throw new Error('sin audio');
+    const dur = await input.computeDuration(), atracks = [];
+    for (const a of tracks) {
+      let dc = false, br = 0;
+      try { dc = await a.canDecode(); } catch (e) {}
+      try { br = (await a.computePacketStats(400)).averageBitrate || 0; } catch (e) {}
+      atracks.push({ id: a.id, codec: a.codec, dec: dc, ch: a.numberOfChannels, sr: a.sampleRate, br });
+    }
+    return { dur, w: 0, h: 0, fps: 0, atracks, audio: true, subs: 0, fmt: fmtLabel(f) };
+  } finally { try { input.dispose(); } catch (e) {} }
 }
 
 function addFiles(list) {
@@ -147,18 +246,24 @@ async function openItem(it) {
     } else if (it.kind === 'img') {
       if (!CAN_IMG) throw new Error(T('noImgBrowser'));
       it.info = await imgOpen(it.file);
-      it.thumb = URL.createObjectURL(it.file);
+      it.thumb = await bmpThumb(it.info.bmp);
+      if (['JPG', 'PNG', 'WEBP', 'AVIF', 'BMP', 'ICO', 'SVG'].includes(it.info.fmt)) it.view = URL.createObjectURL(it.file);
     } else {
-      if (!CAN_VIDEO) throw new Error(T('noVideoBrowser'));
-      it.info = await videoOpen(it.file);
+      if (!M) throw new Error(T('noVideoBrowser'));
+      if (it.kind === 'video') {
+        try { it.info = await videoOpen(it.file); }
+        catch (e) { if (!/sin video/.test(e.message)) throw e; it.kind = 'audio'; }   // un MP4 o WebM que solo tiene audio
+      }
+      if (it.kind === 'audio') it.info = await audioOpen(it.file);
+      else if (!CAN_VIDEO) throw new Error(T('noVideoBrowser'));
       it.trim = { a: 0, b: it.info.dur };
-      try { it.thumb = await frameURL(it.file, it.info.dur * 0.1, 160); } catch (e) {}
+      if (it.kind === 'video') try { it.thumb = await frameURL(it.file, it.info.dur * 0.1, 160); } catch (e) {}
     }
     it.st = 'ready';
   } catch (e) {
     console.error(e);
     it.st = 'error';
-    it.err = e && /browser|navegador/i.test(e.message) ? e.message : T(it.kind === 'gif' ? 'cantReadGif' : it.kind === 'img' ? 'cantReadImg' : 'cantReadVideo');
+    it.err = e && /browser|navegador|internet/i.test(e.message) ? e.message : T(it.kind === 'gif' ? 'cantReadGif' : it.kind === 'img' ? 'cantReadImg' : it.kind === 'audio' ? 'cantReadAudio' : 'cantReadVideo');
   }
   if (!items.includes(it)) return disposeItem(it);
   render();
@@ -169,6 +274,7 @@ function disposeItem(it) {
   try { it.info && it.info.dec && it.info.dec.close(); } catch (e) {}
   try { it.info && it.info.bmp && it.info.bmp.close(); } catch (e) {}
   if (it.thumb && it.thumb.startsWith('blob:')) URL.revokeObjectURL(it.thumb);
+  if (it.view) URL.revokeObjectURL(it.view);
   if (it.out && it.out.url) URL.revokeObjectURL(it.out.url);
 }
 
@@ -192,11 +298,13 @@ function statusText(it) {
   if (it.st === 'error') return it.err;
   if (it.st === 'merged') return T('mergedInto', { n: esc(it.mergedName) });
   const i = it.info;
-  const meta = it.kind === 'gif' ? `${fmt(it.file.size)} · ${i.w}×${i.h} · ${T('frames', { n: i.n })}` : it.kind === 'img' ? `${fmt(it.file.size)} · ${i.w}×${i.h}` : `${fmt(it.file.size)} · ${t(i.dur)} · ${i.w}×${i.h} · ${Math.round(i.fps)} fps`;
+  const meta = it.kind === 'gif' ? `${fmt(it.file.size)} · ${i.w}×${i.h} · ${T('frames', { n: i.n })}` : it.kind === 'img' ? `${i.fmt ? i.fmt + ' · ' : ''}${fmt(it.file.size)} · ${i.w}×${i.h}` : it.kind === 'audio' ? `${i.fmt ? i.fmt + ' · ' : ''}${fmt(it.file.size)} · ${t(i.dur)}` + (i.atracks[0] && i.atracks[0].br ? ` · ${Math.round(i.atracks[0].br / 1000)} kbps` : '') : `${fmt(it.file.size)} · ${t(i.dur)} · ${i.w}×${i.h} · ${Math.round(i.fps)} fps`;
+  if (goal && it.st === 'ready' && !jobOf(it)) return meta + ' · <span class="bad">' + esc(T('notForGoal', { g: T('g_' + goal) })) + '</span>';
   if (it.st === 'work') return meta + ' · ' + T('working') + (it.pct != null ? ' ' + Math.floor(it.pct * 100) + ' %' : '');
   if (it.st === 'done') return `${fmt(it.file.size)} → <b>${fmt(it.out.size)}</b>` + (it.out.size < it.file.size ? ` (${T('less', { p: Math.round((1 - it.out.size / it.file.size) * 100) })})` : '');
   if (it.st === 'cancel') return meta + ' · ' + T('cancelledShort');
-  return meta + (it.trim && ctxOf(it).trimmed ? ' · ' + T('trimmedTo', { d: t(ctxOf(it).dur) }) : '') + (it.crop ? ' · ' + T('croppedTo', { w: it.crop.w, h: it.crop.h }) : '');
+  const X = ctxOf(it);
+  return meta + (X.trimmed ? ' · ' + T('trimmedTo', { d: t(X.dur) }) : '') + (X.crop ? ' · ' + T('croppedTo', { w: Math.round(X.crop.w), h: Math.round(X.crop.h) }) : '');
 }
 
 function renderQueue() {
@@ -204,7 +312,7 @@ function renderQueue() {
   $('fileinfo').classList.toggle('hidden', !items.length);
   drop.classList.toggle('compact', items.length > 0);
   setHTML(q, items.map(it => {
-    const kindLbl = it.kind === 'gif' ? 'GIF' : it.kind === 'video' ? T('kindVideo') : it.kind === 'img' ? T('kindImg') : '…';
+    const kindLbl = it.kind === 'gif' ? 'GIF' : it.kind === 'video' ? T('kindVideo') : it.kind === 'img' ? T('kindImg') : it.kind === 'audio' ? T('kindAudio') : '…';
     const thumb = it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : `<span class="ph">${kindLbl}</span>`;
     let btns = '';
     if (it.st === 'done' && it.out) {
@@ -212,6 +320,8 @@ function renderQueue() {
       if (it.out.share) btns += `<button class="mini" data-act="share" data-id="${it.id}">${T('share')}</button>`;
       if (it.out.cmp) btns += `<button class="mini" data-act="cmp" data-id="${it.id}">${T('seeResult')}</button>`;
     }
+    const ordered = !busy && (mergeOn() && it.kind === 'video' || pdfOn() && it.kind === 'img');
+    if (ordered) btns += `<button class="mini ghostx" data-act="up" data-id="${it.id}" aria-label="${esc(T('moveUp'))}">↑</button><button class="mini ghostx" data-act="down" data-id="${it.id}" aria-label="${esc(T('moveDown'))}">↓</button>`;
     if (!busy) btns += `<button class="mini ghostx" data-act="rm" data-id="${it.id}" aria-label="${esc(T('remove') + ' ' + it.file.name)}">${T('remove')}</button>`;
     const bar = it.st === 'work' ? `<div class="qbar"><i style="width:${((it.pct || 0) * 100).toFixed(1)}%"></i></div>` : '';
     return `<li class="qi ${it.st === 'merged' ? 'done' : it.st}" data-id="${it.id}" aria-current="${it === sel && items.length > 1}">
@@ -228,6 +338,7 @@ $('queue').addEventListener('click', async e => {
   const act = b.dataset.act;
   if (act === 'sel') { if (sel !== it) { sel = it; render(); drawTrimFrames(); drawCropFrame(); refreshEstimate(); } }
   else if (act === 'rm' && !busy) { items = items.filter(x => x !== it); disposeItem(it); if (sel === it) sel = items[0] || null; if ($('compare').dataset.id == it.id) closeCompare(); render(); drawTrimFrames(); drawCropFrame(); refreshEstimate(); }
+  else if ((act === 'up' || act === 'down') && !busy) { const i = items.indexOf(it), j = i + (act === 'up' ? -1 : 1); if (j >= 0 && j < items.length) { [items[i], items[j]] = [items[j], items[i]]; render(); } }
   else if (act === 'share') { try { await navigator.share({ files: [it.out.file], title: it.out.name }); } catch (x) {} }
   else if (act === 'cmp') openCompare(it);
 });
@@ -243,74 +354,131 @@ $('sizes').addEventListener('click', e => { const b = e.target.closest('.chip');
 const custom = () => { const v = parseFloat($('amt').value); if (v > 0 && !busy) { opt[sel ? tgtKey(sel) : 'vt'] = { v, u: $('unit').value }; renderChips(); plan(); saveSettings(); } };
 $('amt').addEventListener('input', custom); $('unit').addEventListener('change', custom);
 const pressGroup = (id, attr, val) => $(id).querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x.dataset[attr] === val));
-$('action').addEventListener('click', e => {
+// ---------- qué hacer ----------
+const ACC = { v: 'video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts', i: 'image/*,.heic,.heif,.hif,.tif,.tiff,.svg,.ico,.jfif,.avif', a: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac' };
+const ACCEPT = { compress: 'via', convert: 'via', edit: 'vi', up: 'i', bg: 'i', gif: 'v', merge: 'v', audio: 'va', frames: 'v' };
+function setGoal(g) {
+  goal = g;
+  if (g === 'gif' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
+  if (g === 'edit' && !cropOpen()) $('cropBody').classList.remove('hidden');
+  // los archivos ya hechos vuelven a quedar listos para el nuevo objetivo
+  items.forEach(x => { if (x.st === 'done' || x.st === 'merged') { if (x.out && x.out.url) URL.revokeObjectURL(x.out.url); x.out = null; x.st = 'ready'; } });
+  closeCompare(); $('summary').classList.add('hidden'); $('runerr').classList.add('hidden');
+  render(); refreshEstimate(); drawTrimFrames(); drawCropFrame();
+  requestAnimationFrame(() => (items.length ? $('step2') : $('fileSec')).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+$('goals').addEventListener('click', e => { const b = e.target.closest('.goal'); if (b && !busy) setGoal(b.dataset.g); });
+$('goalChange').addEventListener('click', () => { if (busy) return; goal = null; render(); $('goalSec').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+function renderGoals() {
+  setHTML($('goals'), GOAL_LIST.map(g => `<button class="goal" data-g="${g}"><span class="gicon">${icon(g)}</span><span><b>${esc(T('g_' + g))}</b><small>${esc(T('gs_' + g))}</small></span></button>`).join(''));
+  $('goals').classList.toggle('hidden', !!goal);
+  $('goalBar').classList.toggle('hidden', !goal);
+  $('goalChange').disabled = busy;
+  if (goal) { setHTML($('gbIcon'), icon(goal)); $('gbName').textContent = T('g_' + goal); $('gbSub').textContent = T('gs_' + goal); }
+  $('goalHint').classList.toggle('hidden', !!goal || !items.length);
+  $('fileSec').classList.toggle('hidden', !goal && !items.length);
+  $('step2').classList.toggle('hidden', !goal);
+  $('goSec').classList.toggle('hidden', !goal);
+  $('dropSub').textContent = T('drop_' + (goal || 'compress'));
+  $('file').accept = [...(ACCEPT[goal] || 'via')].map(k => ACC[k]).join(',');
+}
+// Formatos a los que se puede convertir cada tipo de archivo
+let canAvif = false, canFlac = false;
+(async () => {
+  try { canAvif = (await new OffscreenCanvas(2, 2).convertToBlob({ type: 'image/avif' })).type === 'image/avif'; } catch (e) {}
+  try { canFlac = !!M && await M.canEncodeAudio('flac'); } catch (e) {}
+  if (canAvif || canFlac) render();
+})();
+function convList(kind) {
+  if (goal === 'audio' || kind === 'audio') return [['mp3', 'cvMp3'], ['m4a', 'cvM4a'], ['wav', 'cvWav'], ['ogg', 'cvOgg']].concat(canFlac ? [['flac', 'cvFlac']] : []);
+  if (kind === 'video') return [['mp4', 'cvMp4'], ['mov', 'cvMov'], ['mkv', 'cvMkv'], ['webm', 'cvWebm'], ['gif', 'cvGif'], ['mp3', 'cvToMp3'], ['m4a', 'cvToM4a'], ['wav', 'cvToWav'], ['ogg', 'cvToOgg']];
+  if (kind === 'gif') return [['mp4', 'cvGifMp4'], ['webm', 'cvGifWebm'], ['png', 'cvFirst'], ['jpg', 'cvFirst'], ['webp', 'cvFirst']];
+  return [['jpg', 'cvJpg'], ['png', 'cvPng'], ['webp', 'cvWebp']].concat(canAvif ? [['avif', 'cvAvif']] : [], [['gif', 'cvGifImg'], ['bmp', 'cvBmp'], ['ico', 'cvIco'], ['pdf', 'cvPdf']]);
+}
+const curFmt = kind => goal === 'audio' ? opt.af : opt.cv[kind];
+$('cvFmt').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b || busy || !sel || !sel.kind) return;
-  opt.act[sel.kind] = b.dataset.a;
-  if (b.dataset.a === 'gif' && sel.kind === 'video' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
+  if (goal === 'audio') opt.af = b.dataset.f; else opt.cv[sel.kind] = b.dataset.f;
+  if (b.dataset.f === 'gif' && sel.kind === 'video' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
   render(); refreshEstimate(); drawCropFrame();
 });
-function renderActions(kind) {
-  setHTML($('action'), (ACTIONS[kind] || ACTIONS.video).map(([a, l, sm]) => `<button class="chip" data-a="${a}" aria-pressed="${opt.act[kind] === a}"><span>${esc(T(l))}</span><small>${esc(T(sm))}</small></button>`).join(''));
-}
 $('vmode').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; opt.vmode = b.dataset.m; render(); refreshEstimate(); });
 $('quals').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; opt.qual = b.dataset.q; render(); refreshEstimate(); });
-['res', 'vfmt', 'fps', 'rot', 'mute', 'speed', 'afx', 'merge'].forEach(id => $(id).addEventListener('change', () => { render(); refreshEstimate(); }));
-['gmax', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt'].forEach(id => $(id).addEventListener('change', () => render()));
+['res', 'vfmt', 'fps', 'rot', 'mute', 'speed', 'afx'].forEach(id => $(id).addEventListener('change', () => { render(); refreshEstimate(); }));
+['gmax', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'pdfOne'].forEach(id => $(id).addEventListener('change', () => render()));
 
+const readyX = x => (x.st === 'ready' || x.st === 'cancel') && !!jobOf(x);
 function render() {
+  // si el archivo elegido no sirve para este objetivo, se muestra uno que sí
+  if (goal && sel && sel.kind && !jobOf(sel)) { const f = items.find(x => jobOf(x)); if (f && f !== sel) { sel = f; setTimeout(() => { drawTrimFrames(); drawCropFrame(); refreshEstimate(); }); } }
   renderQueue();
+  renderGoals();
   const it = sel, has = !!items.length, kind = it && it.kind ? it.kind : 'video', job = jobOf(it), isV = kind === 'video';
-  $('step2').classList.toggle('dim', !has);
-  renderActions(kind);
-  $('actionBox').classList.toggle('hidden', !it || !it.kind);
+  const edit = goal === 'edit';
   pressGroup('vmode', 'm', opt.vmode); pressGroup('quals', 'q', opt.qual);
-  const comp = isV && job === 'compress', g = !!it && gifJob(it), audio = isV && job === 'audio', frames = isV && job === 'frames';
-  const bg = job === 'bg' || job === 'gifbg', up = job === 'up', imgc = job === 'img';
-  const nV = items.filter(x => x.kind === 'video' && x.st !== 'error').length;
-  $('mergeBox').classList.toggle('hidden', !(isV && opt.act.video === 'compress' && nV > 1));
+  const comp = isV && job === 'compress', g = gifJob(it), audio = job === 'audio', acomp = job === 'acomp', frames = job === 'frames';
+  const bg = job === 'bg' || job === 'gifbg', up = job === 'up', imgc = job === 'img', iedit = job === 'iedit';
   const merge = mergeOn();
-  $('vmodeBox').classList.toggle('hidden', !comp);
-  $('qbox').classList.toggle('hidden', !(comp && opt.vmode === 'q'));
-  $('sbox').classList.toggle('hidden', !(g || (comp && opt.vmode === 's') || imgc));
-  $('optRow').classList.toggle('hidden', !(comp || g || imgc));
-  $('vidopts').classList.toggle('hidden', !comp);
-  $('gifopts').classList.toggle('hidden', !g);
+  $('vmodeBox').classList.toggle('hidden', !comp || edit);
+  $('qbox').classList.toggle('hidden', !((comp && !edit && opt.vmode === 'q') || acomp));
+  $('sbox').classList.toggle('hidden', !((g && job !== 'gedit') || (comp && !edit && opt.vmode === 's') || imgc));
+  $('optRow').classList.toggle('hidden', !(comp || (g && job !== 'gedit') || imgc || acomp || iedit));
+  $('qHelp').textContent = T(acomp ? 'qHelpAudio' : 'qHelp');
+  $('vidopts').classList.toggle('hidden', !(comp || iedit));
+  ['resWrap', 'vfmtWrap', 'fpsWrap', 'muteWrap'].forEach(id => $(id).classList.toggle('hidden', iedit));
+  $('resWrap').classList.toggle('hidden', iedit || edit);
+  $('gifopts').classList.toggle('hidden', !g || job === 'gedit');
   $('imgcopts').classList.toggle('hidden', !imgc);
-  $('fxBox').classList.toggle('hidden', !(comp || audio || (isV && job === 'gif') || kind === 'gif'));
-  $('afxWrap').classList.toggle('hidden', !(comp || audio) || (comp && $('mute').checked));
+  $('fxBox').classList.toggle('hidden', !(comp || audio || acomp || job === 'gif' || (g && kind === 'gif')));
+  $('afxWrap').classList.toggle('hidden', !(comp || audio || acomp) || (comp && $('mute').checked));
   $('bgopts').classList.toggle('hidden', !bg);
   $('bgColor').classList.toggle('hidden', $('bgFill').value !== 'custom');
   $('upopts').classList.toggle('hidden', !up);
   $('frameopts').classList.toggle('hidden', !frames);
   $('frEveryWrap').classList.toggle('hidden', $('frMode').value !== 'many');
-  $('audioNote').classList.toggle('hidden', !audio);
+  const cv = !!it && !!it.kind && !!job && (goal === 'convert' || goal === 'audio');
+  $('cvBox').classList.toggle('hidden', !cv);
+  if (cv) {
+    const list = convList(kind), cur = curFmt(kind);
+    if (!list.some(([f]) => f === cur)) { if (goal === 'audio') opt.af = list[0][0]; else opt.cv[kind] = list[0][0]; }
+    $('cvLbl').textContent = goal === 'audio' ? T('cvAudioLbl') : T('cvLbl', { f: (it.info && it.info.fmt) || (kind === 'gif' ? 'GIF' : T('kind_' + kind)) });
+    setHTML($('cvFmt'), list.map(([f, h]) => `<button class="chip" data-f="${f}" aria-pressed="${curFmt(kind) === f}">${f === 'webm' ? 'WebM' : f === 'webp' ? 'WebP' : f.toUpperCase()}</button>`).join(''));
+    const hk = (list.find(([f]) => f === curFmt(kind)) || [])[1];
+    $('cvNote').textContent = hk ? T(hk) : '';
+  }
+  const nImg = items.filter(x => x.kind === 'img' && x.st !== 'error').length;
+  $('pdfOneBox').classList.toggle('hidden', !(goal === 'convert' && opt.cv.img === 'pdf' && nImg > 1));
+  $('audioNote').classList.add('hidden');
   $('gifFromVideo').classList.toggle('hidden', !(isV && job === 'gif'));
   $('resAuto').textContent = comp && opt.vmode === 'q' ? T('resKeep') : T('resAuto');
   $('resNote').textContent = comp && opt.vmode === 'q' ? T('resNoteQ') : T('resNoteS');
-  $('applyAll').classList.toggle('hidden', items.filter(x => x.kind === kind).length < 2);
+  $('editNote').classList.toggle('hidden', !edit);
+  $('applyAll').classList.add('hidden');   // ya lo dice la nota del resumen
   aiNote(has ? job : '');
   renderChips();
   renderTrim();
   renderCrop();
   plan();
   renderFavs();
-  const ready = x => x.st === 'ready' || x.st === 'cancel';
-  const todo = items.filter(ready).length, n = items.filter(x => ready(x) || x.st === 'done').length;
-  const mergeN = merge ? items.filter(x => x.kind === 'video' && ready(x)).length : 0;
+  const todo = items.filter(readyX).length, n = items.filter(x => readyX(x) || x.st === 'done').length;
+  const mergeN = merge ? items.filter(x => x.kind === 'video' && readyX(x)).length : 0;
+  const pdfN = pdfOn() ? items.filter(x => x.kind === 'img' && readyX(x)).length : 0;
   $('go').disabled = busy || !todo;
-  const GO = { compress: 'compress', gif: kind === 'gif' ? 'compress' : 'makeGif', audio: 'extractAudio', frames: 'goFrames', bg: 'goBg', gifbg: 'goBg', up: 'goUp', img: 'goImg' };
-  $('go').textContent = !has ? T('compress') : mergeN > 1 && todo === mergeN ? T('mergeGo', { n: mergeN }) : todo > 1 ? T('processN', { n: todo }) : T(GO[job] || 'compress');
-  $('readyNote').textContent = !n ? '' : kind === 'gif' ? T('noteGif') : kind === 'img' ? T('noteImg') : T('noteVideo');
+  const GO = { compress: edit ? 'goSave' : 'compress', gif: kind === 'gif' ? 'compress' : 'makeGif', gedit: 'goSave', audio: goal === 'convert' || kind === 'audio' ? 'goConv' : 'extractAudio', acomp: 'compress', frames: 'goFrames', bg: 'goBg', gifbg: 'goBg', up: 'goUp', img: 'goImg', iconv: 'goConv', vconv: 'goConv', gconv: 'goConv', iedit: 'goSave' };
+  $('go').textContent = !has || !job ? T(goal ? 'go_' + goal : 'compress') : mergeN > 1 && todo === mergeN ? T('mergeGo', { n: mergeN }) : pdfN > 1 && todo === pdfN ? T('pdfGo', { n: pdfN }) : todo > 1 ? T('processN', { n: todo }) : T(GO[job] || 'compress');
+  $('readyNote').textContent = !n ? (has && goal ? T('noneForGoal', { g: T('g_' + goal) }) : '') : kind === 'gif' ? T('noteGif') : kind === 'img' ? T('noteImg') : kind === 'audio' ? T('noteImg') : job === 'vconv' ? '' : T('noteVideo');
   saveSettings();
 }
 
 // ---------- recortar ----------
 let trimGen = 0;
 function renderTrim() {
-  const it = sel, show = !!it && it.kind === 'video' && it.st !== 'read' && it.st !== 'error' && !!it.info;
+  const it = sel, show = !!it && (it.kind === 'video' || it.kind === 'audio') && it.st !== 'read' && it.st !== 'error' && !!it.info && trimOn(it) && !mergeOn();
   $('trimbox').classList.toggle('hidden', !show);
   if (!show) return;
-  $('trimHelp').textContent = T(jobOf(it) === 'frames' ? 'trimHelpFrames' : 'trimHelp');
+  $('trimbox').querySelector('.frames').classList.toggle('noframes', it.kind === 'audio');
+  $('trimTitle').textContent = T(goal === 'edit' ? 'trimTitleEdit' : 'trimTitle');
+  $('trimHelp').textContent = T(jobOf(it) === 'frames' ? 'trimHelpFrames' : it.kind === 'audio' ? 'trimHelpAudio' : 'trimHelp');
   const D = it.info.dur, tr = it.trim;
   for (const [id, v] of [['ra', tr.a], ['rb', tr.b]]) { const r = $(id); r.max = D; r.step = Math.max(0.05, D / 2000); r.value = v; r.disabled = busy; }
   if (document.activeElement !== $('ta')) $('ta').value = tPrec(tr.a);
@@ -338,7 +506,7 @@ $('trimAll').addEventListener('click', () => sel && setTrim(0, sel.info.dur, 'bo
 let trimSink = null;   // {file, input, sink}
 async function drawTrimFrames(which = 'both') {
   const it = sel;
-  if (!it || it.kind !== 'video' || !it.info || it.st === 'error') return;
+  if (!it || it.kind !== 'video' || !it.info || it.st === 'error' || !trimOn(it)) return;
   const g = ++trimGen;
   try {
     if (!trimSink || trimSink.file !== it.file) {
@@ -387,11 +555,11 @@ async function videoOpen(f) {
       let dc = false, br = 0;
       try { dc = await a.canDecode(); } catch (e) {}
       try { br = (await a.computePacketStats(400)).averageBitrate || 0; } catch (e) {}
-      atracks.push({ id: a.id, codec: a.codec, dec: dc, ch: a.numberOfChannels, br });
+      atracks.push({ id: a.id, codec: a.codec, dec: dc, ch: a.numberOfChannels, sr: a.sampleRate, br });
     }
     let subs = 0;
     try { subs = (await input.getTracks()).filter(x => x.isSubtitleTrack()).length; } catch (e) {}
-    return { dur, w: v.displayWidth, h: v.displayHeight, fps, atracks, audio: atracks.length > 0, subs };
+    return { dur, w: v.displayWidth, h: v.displayHeight, fps, atracks, audio: atracks.length > 0, subs, vcodec: v.codec, fmt: fmtLabel(f) };
   } finally { try { input.dispose(); } catch (e) {} }
 }
 
@@ -407,7 +575,7 @@ function audioPlan(X, limit, forAudioOnly) {
       if (decodable.length || !MP4_AUDIO.includes(a.codec) || X.spd !== 1) { o = { discard: true }; if (!decodable.length && X.spd !== 1) notes.push(T('audioCantSpeed')); }
       else { o = {}; r = a.br || 384000; notes.push(T('audioCopied')); }
     } else {
-      const lim = limit ?? (forAudioOnly || opt.qual === 'alta' ? 192000 : 160000);
+      const lim = limit ?? (forAudioOnly || QL() === 'alta' ? 192000 : 160000);
       if (!fx && a.codec === 'aac' && a.br && a.br <= Math.max(lim * 1.25, limit ? 0 : 200000)) { o = {}; r = a.br; notes.push(T('audioAacKept')); }
       else { o = { codec: 'aac', bitrate: lim, forceTranscode: true }; if (fx) o.fx = true; if (a.ch > 2) o.numberOfChannels = 2; r = lim; notes.push('AAC ' + Math.round(lim / 1000) + ' kbps'); }
     }
@@ -431,8 +599,8 @@ function dimsFor(X, short) {
   return k >= 1 ? { W: X.w, H: X.h, scaled: false } : { W: even(X.w * k), H: even(X.h * k), scaled: true };
 }
 function resCandidates(X) {
-  const sh = Math.min(X.w, X.h), r = $('res').value;
-  if (opt.vmode === 'q' || r === 'orig') return [r === 'auto' || r === 'orig' ? sh : Math.min(sh, +r)];
+  const sh = Math.min(X.w, X.h), r = RES();
+  if (VM() === 'q' || r === 'orig') return [r === 'auto' || r === 'orig' ? sh : Math.min(sh, +r)];
   if (r !== 'auto') return [Math.min(sh, +r)];
   return [...new Set([sh, 1080, 720, 540, 480, 360, 240].filter(x => x <= sh))];
 }
@@ -509,7 +677,7 @@ function sampleRate(X, c, g) {
 async function qualityConfig(X, g) {
   const k = await pickCodec(), d = dimsFor(X, resCandidates(X)[0]);
   const c = { ...k, ...d };
-  if (k.quant) c.q = QP[k.codec][opt.qual]; else c.bitrate = fallbackBitrate(X, d, opt.qual);
+  if (k.quant) c.q = QP[k.codec][QL()]; else c.bitrate = fallbackBitrate(X, d, QL());
   const ap = audioPlan(X, null);
   const vr = await sampleRate(X, c, g);
   return { c, ap, bytes: (vr + ap.rate / X.spd) * X.dur * 1.003 + 50000 };
@@ -556,7 +724,7 @@ async function sizeConfig(X, tb, onStep) {
 let estGen = 0;
 async function refreshEstimate() {
   const it = sel;
-  if (!it || it.kind !== 'video' || !it.info || it.st === 'error' || it.st === 'read' || jobOf(it) !== 'compress' || opt.vmode !== 'q' || busy || mergeOn()) return;
+  if (!it || it.kind !== 'video' || !it.info || it.st === 'error' || it.st === 'read' || jobOf(it) !== 'compress' || VM() !== 'q' || busy || mergeOn()) return;
   const g = ++estGen; it.est = null; plan();
   if (sampConv && sampConv.g != null && sampConv.g !== g) try { sampConv.cancel(); } catch (e) {}
   try { const r = await withFallback(() => qualityConfig(ctxOf(it), g)); if (g === estGen) { it.est = r; plan(); } }
@@ -594,12 +762,12 @@ async function finishOut(it, s, target, name, type) {
 }
 
 async function runVideo(it, sink) {
-  const X = ctxOf(it), name = baseName(it.file.name) + T('sufCompressed') + '.mp4';
+  const X = ctxOf(it), name = baseName(it.file.name) + T(goal === 'edit' ? 'sufEdited' : 'sufCompressed') + '.mp4';
   const t0 = performance.now();
   const el = () => (performance.now() - t0) / 1000;
-  phase(opt.vmode === 'q' ? T('preparing') : T('analyzing'));
+  phase(VM() === 'q' ? T('preparing') : T('analyzing'));
   const tb = targetBytes(it);
-  let cfg = await withFallback(() => opt.vmode === 'q' ? qualityConfig(X) : sizeConfig(X, tb, n => { phase(T('analyzingN', { n })); prog(it, Math.min(0.04, n * 0.006), el(), '—'); }));
+  let cfg = await withFallback(() => VM() === 'q' ? qualityConfig(X) : sizeConfig(X, tb, n => { phase(T('analyzingN', { n })); prog(it, Math.min(0.04, n * 0.006), el(), '—'); }));
   if (cancelled) throw new Error('cancelado');
   const aOpts = await audioFxOpts(it, X, () => cfg.ap, p => prog(it, p * 0.03, el(), '—'));
   let tries = 0, out = null;
@@ -623,14 +791,14 @@ async function runVideo(it, sink) {
       if (isEncoderError(e) && tries < 3) {
         console.warn('códec falló', c.codec, e);
         BAD.add(c.codec === 'avc' && c.hw === 'prefer-hardware' ? 'avc-hw' : c.codec); sampleCache.clear(); tries++;
-        cfg = await withFallback(() => opt.vmode === 'q' ? qualityConfig(X) : sizeConfig(X, tb));
+        cfg = await withFallback(() => VM() === 'q' ? qualityConfig(X) : sizeConfig(X, tb));
         continue;
       }
       throw e;
     } finally { conv = null; try { input.dispose(); } catch (e) {} }
     if (cancelled) throw new Error('cancelado');
     out = await finishOut(it, s, target, name, 'video/mp4');
-    if (opt.vmode === 's' && out.size > tb && tries < 4) {
+    if (VM() === 's' && out.size > tb && tries < 4) {
       tries++; URL.revokeObjectURL(out.url);
       const over = out.size / (tb * 0.95);
       if (c.q != null && c.q < QP[c.codec].max) cfg = { ...cfg, c: { ...c, q: Math.min(QP[c.codec].max, c.q + Math.max(2, Math.ceil(QP[c.codec].step * Math.log2(over) + 1))) } };
@@ -644,7 +812,7 @@ async function runVideo(it, sink) {
   const c = cfg.c;
   const notes = [`${CODEC_NAME[c.codec]}, ${rotDeg() % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}` + (cfg.ap.kept ? ', ' + T('audioWord') + ' ' + cfg.ap.note : ', ' + T('noAudioWord')), T('tookTime', { d: t(el()) })];
   if (out.size >= it.file.size * 0.97) notes.push(T('notSmaller'));
-  else if (opt.vmode === 's' && out.size > tb) notes.push(T('couldNotFit'));
+  else if (VM() === 's' && out.size > tb) notes.push(T('couldNotFit'));
   if (X.spd !== 1) notes.push(T('speedNote', { s: dec(String(X.spd)) }));
   if (it.info.subs) notes.push(T('subsLost'));
   out.note = notes.join('. ') + '.';
@@ -654,25 +822,30 @@ async function runVideo(it, sink) {
 
 // Solo el audio (M4A)
 async function runAudio(it, sink) {
-  const X = ctxOf(it), name = baseName(it.file.name) + T('sufAudio') + '.m4a';
-  const ap = audioPlan(X, null, true);
+  const X = ctxOf(it), job = jobOf(it), { fk, lim } = audioTarget(it), A = AFMT[fk];
+  const name = convName(it, A.ext, job === 'acomp' ? T('sufCompressed') : it.kind === 'video' ? T('sufAudio') : '');
+  const ap = audioOutPlan(X, fk, lim);
   if (!ap.kept) throw new Error(T('noAudioTrack'));
   const t0 = performance.now();
+  if ([...ap.plan.values()].some(o => o.codec === 'mp3')) { phase(T('loadingMp3')); await ensureMp3(); }
   const aOpts = await audioFxOpts(it, X, () => ap, p => prog(it, p * 0.05, (performance.now() - t0) / 1000, '—'));
-  phase(T('extracting'));
-  const s = await openSink(sink, name, 'audio/mp4');
+  phase(it.kind === 'video' ? T('extracting') : T('convAudio'));
+  const s = await openSink(sink, name, A.mime);
   const input = mkInput(it.file);
   const target = s ? new M.StreamTarget(s.w, { chunked: true }) : new M.BufferTarget();
-  const output = new M.Output({ format: new M.Mp4OutputFormat(s ? {} : { fastStart: 'in-memory' }), target });
+  const output = new M.Output({ format: A.make(s), target });
   try {
     conv = await M.Conversion.init({ input, output, ...trimOpt(X), video: { discard: true }, audio: aOpts });
-    if (!conv.isValid) throw new Error(T('cantConvert'));
+    if (!conv.isValid) throw new Error(T('cantConvert') + ' (' + conv.discardedTracks.map(d => d.reason).join(', ') + ')');
     conv.onProgress = p => { const e = (performance.now() - t0) / 1000; prog(it, p, e, '—'); };
     await conv.execute();
+  } catch (e) {
+    if (s) { try { await s.w.abort?.(); } catch (x) {} }
+    throw e;
   } finally { conv = null; try { input.dispose(); } catch (e) {} }
   if (cancelled) throw new Error('cancelado');
-  const out = await finishOut(it, s, target, name, 'audio/mp4');
-  out.note = T('audioOut', { n: ap.note }) + '.';
+  const out = await finishOut(it, s, target, name, A.mime);
+  out.note = T('audioOut', { n: ap.note }) + '.' + (job === 'acomp' && out.size >= it.file.size * 0.97 ? ' ' + T('notSmaller') : '');
   return out;
 }
 
@@ -865,13 +1038,45 @@ function plan() {
   $('pLbl').textContent = T('willNotExceed');
   if (!it || !it.info) { $('pSize').textContent = it ? '…' : '—'; $('pDet').textContent = it && it.st === 'error' ? it.err : T('pickFirst'); return; }
   const X = ctxOf(it), job = jobOf(it), tb = targetBytes(it), red = Math.max(0, Math.round((1 - tb / it.file.size) * 100));
-  const batch = items.filter(x => x.kind === it.kind).length > 1 ? ' ' + T('batchNote') : '';
-  if (job === 'audio') {
-    const ap = audioPlan(X, null, true);
+  const batch = items.filter(x => x.kind === it.kind && jobOf(x)).length > 1 ? ' ' + T('batchNote') : '';
+  const arrow = (a, b) => `${a} → ${b.toUpperCase()}`;
+  if (!job) { $('pLbl').textContent = ''; $('pSize').textContent = '—'; $('pDet').textContent = T('notForGoal', { g: T('g_' + goal) }); return; }
+  if (job === 'audio' || job === 'acomp') {
+    const { fk, lim } = audioTarget(it), ap = audioOutPlan(X, fk, lim);
     $('pLbl').textContent = T('willBe');
-    $('pSize').textContent = ap.kept ? '≈ ' + fmt(ap.rate * X.dur / X.spd + 20000) : '—';
-    $('pDet').innerHTML = ap.kept ? esc(T('audioPlan', { n: ap.note })) : esc(T('noAudioTrack'));
+    $('pSize').textContent = ap.kept ? '≈ ' + fmt(ap.rate * X.dur / X.spd + 4000) : '—';
+    $('pDet').innerHTML = ap.kept ? esc(arrow(it.info.fmt || T('kind_' + it.kind), fk) + ' · ' + T('audioPlan', { n: ap.note })) : esc(T('noAudioTrack'));
+    if (job === 'acomp' && ap.kept && ap.rate * X.dur / X.spd >= it.file.size * 0.9) { w.textContent = T('alreadySmall'); w.classList.add('bad'); }
+    if (batch) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
+    return;
+  }
+  if (job === 'vconv') {
+    const c = convPlan(it);
+    $('pLbl').textContent = T('convLbl'); $('pSize').textContent = arrow(it.info.fmt || T('kindVideo'), c.F.ext);
+    $('pDet').textContent = c.copyV ? T('planCopy') : T('planEncode', { c: CODEC_LBL[c.F.v] });
+    if (c.dropA) w.classList.add('bad');
+    w.textContent = [c.dropA ? T('audioDropped') : '', it.info.subs ? T('subsLost') : '', batch.trim()].filter(Boolean).join(' ');
+    return;
+  }
+  if (job === 'gconv') {
+    $('pLbl').textContent = T('convLbl'); $('pSize').textContent = arrow('GIF', opt.cv.gif);
+    $('pDet').textContent = T('planGifVideo', { w: evenDown(X.w), h: evenDown(X.h), n: it.info.n });
     if (batch) w.textContent = batch.trim();
+    return;
+  }
+  if (job === 'iconv' || job === 'iedit') {
+    const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind], sw = job === 'iedit' && rotDeg() % 180;
+    const W = Math.round(sw ? X.h : X.w), H = Math.round(sw ? X.w : X.h);
+    $('pLbl').textContent = T('convLbl'); $('pSize').textContent = arrow(it.kind === 'gif' ? 'GIF' : it.info.fmt || T('kindImg'), k);
+    $('pDet').textContent = k === 'ico' ? T('planIco') : k === 'pdf' ? (pdfOn() ? T('planPdfOne', { n: items.filter(x => x.kind === 'img' && readyX(x)).length }) : T('planPdf')) : T('planImg', { w: W, h: H }) + (job === 'iedit' ? ' ' + T('planEditImg') : '');
+    if (it.info.alpha && ['jpg', 'bmp', 'pdf'].includes(k)) w.textContent = T('alphaLost');
+    if (it.kind === 'gif') w.textContent = T('gifFirstNote');
+    if (batch && !pdfOn()) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
+    return;
+  }
+  if (job === 'gedit') {
+    $('pLbl').textContent = T('resultLbl'); $('pSize').textContent = `${Math.round(X.w)}×${Math.round(X.h)}`;
+    $('pDet').textContent = T('planGifEdit', { n: it.info.n });
     return;
   }
   if (job === 'frames') {
@@ -906,7 +1111,7 @@ function plan() {
   }
   if (job === 'compress') {
     const subs = it.info.subs ? T('subsLost') : '';
-    if (opt.vmode === 'q') {
+    if (VM() === 'q') {
       $('pLbl').textContent = T('willWeigh');
       const e = it.est;
       if (!e) { $('pSize').textContent = T('calculating'); $('pDet').textContent = T('calcDetail'); }
@@ -964,20 +1169,23 @@ function prog(it, p, el, spd) {
 }
 
 async function run() {
-  const ready = x => x.st === 'ready' || x.st === 'cancel';
-  let todo = items.filter(ready);
+  let todo = items.filter(readyX);
   if (!todo.length || busy) return;
-  let mergeList = mergeOn() ? todo.filter(x => x.kind === 'video') : [];
+  // varios archivos que dan un solo resultado: unir videos o juntar imágenes en un PDF
+  const pdfMode = pdfOn();
+  let mergeList = mergeOn() ? todo.filter(x => x.kind === 'video') : pdfMode ? todo.filter(x => x.kind === 'img') : [];
   if (mergeList.length < 2) mergeList = [];
   todo = todo.filter(x => !mergeList.includes(x));
   const jobsN = todo.length + (mergeList.length ? 1 : 0);
   // dónde guardar: un video → "Guardar como"; varios resultados → una carpeta
   let sink = {};
   try {
-    const one = jobsN === 1 && (mergeList.length || (todo[0].kind === 'video' && jobOf(todo[0]) === 'compress'));
+    const j0 = todo[0] && jobOf(todo[0]);
+    const one = jobsN === 1 && ((mergeList.length && !pdfMode) || (todo[0] && todo[0].kind === 'video' && (j0 === 'compress' || j0 === 'vconv')));
     if (one && window.showSaveFilePicker) {
-      const name = mergeList.length ? T('mergedName') + '.mp4' : baseName(todo[0].file.name) + T('sufCompressed') + '.mp4';
-      sink.handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: T('mp4Video'), accept: { 'video/mp4': ['.mp4'] } }] });
+      const F = j0 === 'vconv' && !mergeList.length ? VFMT[opt.cv.video] : VFMT.mp4;
+      const name = mergeList.length ? T('mergedName') + '.mp4' : j0 === 'vconv' ? convName(todo[0], F.ext) : baseName(todo[0].file.name) + T(goal === 'edit' ? 'sufEdited' : 'sufCompressed') + '.mp4';
+      sink.handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: T('videoFile'), accept: { [F.mime]: ['.' + F.ext] } }] });
     } else if (jobsN > 1 && window.showDirectoryPicker) {
       sink.dir = await window.showDirectoryPicker({ id: 'compresor', mode: 'readwrite' });
     }
@@ -994,12 +1202,12 @@ async function run() {
     if (mergeList.length) {
       const it = mergeList[0], inSize = mergeList.reduce((a, x) => a + x.file.size, 0);
       mergeList.forEach(x => { x.st = 'work'; x.pct = 0; x.err = ''; });
-      $('fileN').textContent = T('mergeFiles', { n: mergeList.length }); $('sSpdL').textContent = T('speed');
+      $('fileN').textContent = T(pdfMode ? 'pdfFiles' : 'mergeFiles', { n: mergeList.length }); $('sSpdL').textContent = T('speed');
       render(); prog(it, 0, 0, '—');
       try {
-        const out = await runMerge(mergeList, sink);
+        const out = pdfMode ? await runPdf(mergeList, sink) : await runMerge(mergeList, sink);
         it.out = out; it.st = 'done'; mergeList.slice(1).forEach(x => { x.st = 'merged'; x.mergedName = out.name; });
-        okN++; inBytes += inSize; outBytes += out.size; lastOut = it; autoSave(out); addHist(out.name, 'merge', inSize, out.size);
+        okN++; inBytes += inSize; outBytes += out.size; lastOut = it; autoSave(out); addHist(out.name, pdfMode ? 'pdf' : 'merge', inSize, out.size);
       } catch (e) {
         if (cancelled) mergeList.forEach(x => { x.st = 'cancel'; });
         else { console.error(e); errs++; mergeList.forEach(x => { x.st = 'error'; x.err = T('failed', { m: (e && e.message) || e }); }); }
@@ -1016,14 +1224,14 @@ async function run() {
       $('sSpdL').textContent = gifJob(it) ? T('attempt') : T('speed');
       try {
         const job = jobOf(it);
-        const out = gifJob(it) ? await runGif(it, sink) : job === 'audio' ? await runAudio(it, sink) : job === 'frames' ? await runFrames(it, sink) : ['bg', 'up', 'img'].includes(job) ? await runImg(it, sink) : await runVideo(it, sink);
+        const out = gifJob(it) ? await runGif(it, sink) : job === 'audio' || job === 'acomp' ? await runAudio(it, sink) : job === 'frames' ? await runFrames(it, sink) : ['bg', 'up', 'img', 'iconv', 'iedit'].includes(job) ? await runImg(it, sink) : job === 'vconv' ? await runConv(it, sink) : job === 'gconv' ? await runGifVideo(it, sink) : await runVideo(it, sink);
         it.out = out; it.st = 'done'; okN++; inBytes += it.file.size; outBytes += out.size; lastOut = it;
-        autoSave(out); addHist(it.file.name, job, it.file.size, out.size);
+        autoSave(out); addHist(it.file.name, job === 'compress' && goal === 'edit' ? 'edit' : job, it.file.size, out.size);
       } catch (e) {
         if (cancelled) { it.st = 'cancel'; break; }
         console.error(e); errs++;
         it.st = 'error';
-        it.err = e && /browser|navegador|audio|WebGPU|modelo|model/i.test(e.message) ? e.message : T('failed', { m: (e && e.message) || e });
+        it.err = e && /browser|navegador|audio|WebGPU|modelo|model|internet/i.test(e.message) ? e.message : T('failed', { m: (e && e.message) || e });
       }
       render();
     }
@@ -1064,7 +1272,7 @@ $('cmpClose').addEventListener('click', closeCompare);
 function showGifCompare(it) {
   $('gifcmp').classList.remove('hidden');
   $('gifcmp').classList.toggle('checker', !!it.out.img || jobOf(it) === 'gifbg');
-  $('imgA').src = it.thumb; $('capA').textContent = `${T('original')} · ${fmt(it.file.size)}`;
+  $('imgA').src = it.view || it.thumb; $('capA').textContent = `${T('original')} · ${fmt(it.file.size)}`;
   $('imgB').src = it.out.url; $('capB').textContent = `${T('result')} · ${fmt(it.out.size)}`;
 }
 async function openCompare(it) {
@@ -1111,7 +1319,7 @@ document.addEventListener('langchange', () => { render(); renderHist(); if (cmp)
 // ---------- recortar zona ----------
 const ASPECTS = [['free', 0], ['16:9', 16 / 9], ['9:16', 9 / 16], ['1:1', 1], ['4:3', 4 / 3], ['4:5', 0.8]];
 let cropAsp = 0, cropGen = 0, cropDrag = null, cropTimer = null;
-const cropOK = it => !!it && !!it.info && it.st !== 'error' && it.st !== 'read' && jobOf(it) !== 'audio';
+const cropOK = it => !!it && !!it.info && it.st !== 'error' && it.st !== 'read' && cropOn(it);
 const cropOpen = () => !$('cropBody').classList.contains('hidden');
 function renderCrop() {
   const it = sel, show = cropOK(it) && !(it.kind === 'video' && mergeOn());
@@ -1399,9 +1607,9 @@ async function runMerge(list, sink) {
   const totalOut = Xs.reduce((a, X) => a + X.dur / X.spd, 0);
   const fps = outFps(first) || Math.min(60, Math.round(Math.max(...list.map(it => it.info.fps))));
   const audioOn = !$('mute').checked && list.some(it => it.info.atracks.some(a => a.dec));
-  const aRate = opt.vmode === 's' ? 96000 : 160000, afx = $('afx').value;
+  const aRate = VM() === 's' ? 96000 : 160000, afx = $('afx').value;
   let d, bitrate;
-  if (opt.vmode === 's') {
+  if (VM() === 's') {
     const tot = list.reduce((a, it) => a + it.file.size, 0), tb = opt.vt.u === '%' ? tot * opt.vt.v / 100 : opt.vt.v * (opt.vt.u === 'MB' ? MiB : KiB);
     const vbps = Math.max(80000, tb * 0.93 * 8 / totalOut - (audioOn ? aRate : 0)), cands = resCandidates(first);
     let sh = cands[cands.length - 1];
@@ -1409,7 +1617,7 @@ async function runMerge(list, sink) {
     d = dimsFor(first, sh); bitrate = Math.round(vbps);
   } else {
     d = dimsFor(first, resCandidates(first)[0]);
-    bitrate = k.quant ? new M.Quality({ quantizer: QP[k.codec][opt.qual] }) : fallbackBitrate(first, d, opt.qual);
+    bitrate = k.quant ? new M.Quality({ quantizer: QP[k.codec][QL()] }) : fallbackBitrate(first, d, QL());
   }
   const W = d.W, H = d.H, name = T('mergedName') + '.mp4', SR = 48000;
   const stats = [];
@@ -1585,8 +1793,16 @@ function cropCanvas(src, X) {
 async function runImg(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
   const X = ctxOf(it), job = jobOf(it), base = baseName(it.file.name);
-  let src = cropCanvas(it.info.bmp, X), w = X.w, h = X.h, blob, name, type, note;
-  if (job === 'img') {
+  let src = cropCanvas(it.kind === 'gif' ? await gifFirstFrame(it) : it.info.bmp, X), w = X.w, h = X.h, blob, name, type, note;
+  if (job === 'iconv' || job === 'iedit') {
+    phase(T('imgWorking'));
+    const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind];
+    if (job === 'iedit') src = rotateCanvas(src, rotDeg());
+    prog(it, 0.2, el(), '—');
+    blob = await encodeImage(src, k, it.info.alpha);
+    type = IMG_MIME[k]; name = job === 'iedit' ? convName(it, k, T('sufEdited')) : convName(it, k);
+    note = T(job === 'iedit' ? 'editImgNote' : 'convImgNote', { f: k.toUpperCase(), w: src.width, h: src.height, d: t(el()) }) + (k === 'ico' ? ' ' + T('icoNote') : '') + (it.kind === 'gif' ? ' ' + T('gifFirstNote') : '');
+  } else if (job === 'img') {
     phase(T('imgWorking'));
     const tb = targetBytes(it), r = await imgCompress(src, w, h, tb, $('imgFmt').value, p => prog(it, p, el(), '—'));
     blob = r.blob; type = r.type; name = base + T('sufCompressed') + '.' + EXT[type];
@@ -1622,7 +1838,7 @@ async function runImg(it, sink) {
   }
   if (cancelled) throw new Error('cancelado');
   const out = await writeOut(it, sink, blob, name, type);
-  out.note = note; out.img = true;
+  out.note = note; out.img = type !== 'application/pdf';
   return out;
 }
 // Busca la mejor calidad que entra en el peso; si no alcanza, achica la imagen
@@ -1680,12 +1896,240 @@ async function aiNote(job) {
   el.textContent = [cached ? T('aiNoteReady') : T('aiNoteDl', { s: model === 'up' ? '5 MB' : '84 MB' }), gpu ? '' : T('aiNoteSlow')].filter(Boolean).join(' ');
 }
 
+// ---------- convertir ----------
+const VFMT = {
+  mp4: { ext: 'mp4', mime: 'video/mp4', make: s => new M.Mp4OutputFormat(s ? {} : { fastStart: 'in-memory' }), v: 'avc', a: 'aac' },
+  mov: { ext: 'mov', mime: 'video/quicktime', make: s => new M.MovOutputFormat(s ? {} : { fastStart: 'in-memory' }), v: 'avc', a: 'aac' },
+  mkv: { ext: 'mkv', mime: 'video/x-matroska', make: () => new M.MkvOutputFormat(), v: 'avc', a: 'aac' },
+  webm: { ext: 'webm', mime: 'video/webm', make: () => new M.WebMOutputFormat(), v: 'vp9', a: 'opus' }
+};
+const AFMT = {
+  mp3: { ext: 'mp3', mime: 'audio/mpeg', make: () => new M.Mp3OutputFormat(), codec: 'mp3', br: 192000 },
+  m4a: { ext: 'm4a', mime: 'audio/mp4', make: s => new M.Mp4OutputFormat(s ? {} : { fastStart: 'in-memory' }), codec: 'aac', br: 192000 },
+  wav: { ext: 'wav', mime: 'audio/wav', make: () => new M.WavOutputFormat(), codec: 'pcm-s16', br: 0 },
+  ogg: { ext: 'ogg', mime: 'audio/ogg', make: () => new M.OggOutputFormat(), codec: 'opus', br: 160000 },
+  flac: { ext: 'flac', mime: 'audio/flac', make: () => new M.FlacOutputFormat(), codec: 'flac', br: 0 }
+};
+const CODEC_LBL = { avc: 'H.264', vp9: 'VP9', hevc: 'HEVC', av1: 'AV1', vp8: 'VP8' };
+const evenDown = n => Math.max(2, n - (n % 2));
+// Nombre del resultado: el mismo nombre con la nueva extensión (si queda igual al original, se le agrega "convertido")
+const convName = (it, ext, suf = '') => { const n = baseName(it.file.name) + suf + '.' + ext; return n.toLowerCase() === it.file.name.toLowerCase() ? baseName(it.file.name) + T('sufConverted') + '.' + ext : n; };
+let mp3P = null;
+const ensureMp3 = () => mp3P || (mp3P = (async () => {
+  if (await M.canEncodeAudio('mp3')) return;
+  await loadScript('lib/mp3-encoder.js');
+  window.MediabunnyMp3Encoder.registerMp3Encoder();
+})().catch(e => { mp3P = null; throw e; }));
+
+// Audio: a qué formato y con cuánta calidad
+function audioTarget(it) {
+  if (jobOf(it) === 'acomp') { const a = it.info.atracks.find(x => x.dec); return { fk: a && a.codec === 'mp3' ? 'mp3' : 'm4a', lim: ({ alta: 128000, media: 96000, baja: 64000 })[QL()] }; }
+  return { fk: goal === 'audio' ? opt.af : opt.cv[it.kind], lim: 0 };
+}
+function audioOutPlan(X, fk, lim) {
+  const plan = new Map(), notes = [], A = AFMT[fk];
+  const afx = $('afx').value, fx = X.spd !== 1 || afx !== 'none';
+  const pick = X.info.atracks.find(a => a.dec) || null;   // los formatos de audio llevan una sola pista
+  let rate = 0;
+  for (const a of X.info.atracks) {
+    if (a !== pick) { plan.set(a.id, { discard: true }); continue; }
+    const pcm = (a.sr || 48000) * Math.min(2, a.ch || 2) * 16;
+    if (!fx && a.codec === A.codec && (!lim || !a.br || a.br <= lim * 1.25)) { plan.set(a.id, {}); rate = a.br || A.br || pcm; notes.push(T('audioKept')); continue; }
+    const o = { codec: A.codec, forceTranscode: true };
+    if (A.br) o.bitrate = lim || A.br;
+    if ((a.ch || 2) > 2) o.numberOfChannels = 2;
+    if (A.codec === 'opus') o.sampleRate = 48000;
+    if (fx) o.fx = true;
+    plan.set(a.id, o);
+    rate = A.br ? (lim || A.br) : A.codec === 'flac' ? pcm * 0.6 : pcm;
+    notes.push(A.br ? `${fk.toUpperCase()} ${Math.round((lim || A.br) / 1000)} kbps` : `${fk.toUpperCase()} (${T('lossless')})`);
+  }
+  if (afx !== 'none' && pick) notes.push(T(afx === 'clean' ? 'afxNoteClean' : 'afxNoteNorm'));
+  return { plan, rate: rate / 8, kept: pick ? 1 : 0, note: [...new Set(notes)].join(', ') };
+}
+
+// Video a otro formato: si el códec cabe en el nuevo formato se copia tal cual (rápido y sin perder nada)
+function convPlan(it) {
+  const F = VFMT[opt.cv.video], f = F.make(false), vOK = f.getSupportedVideoCodecs(), aOK = f.getSupportedAudioCodecs();
+  return { F, copyV: vOK.includes(it.info.vcodec), copyA: it.info.atracks.every(a => aOK.includes(a.codec)), dropA: it.info.atracks.some(a => !aOK.includes(a.codec) && !a.dec), aOK };
+}
+async function runConv(it, sink) {
+  const X = ctxOf(it), t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
+  const { F, copyV, aOK } = convPlan(it), name = convName(it, F.ext), caps = await CAPS;
+  let aEnc = null;
+  try { aEnc = await M.canEncodeAudio(F.a) ? F.a : await M.getFirstEncodableAudioCodec(aOK); } catch (e) {}
+  let vEnc = F.v;
+  if (!copyV) { try { if (!await M.canEncodeVideo(F.v)) vEnc = await M.getFirstEncodableVideoCodec(F.make(false).getSupportedVideoCodecs()); } catch (e) {} if (!vEnc) throw new Error(T('cantConvert')); }
+  for (let tries = 0; ; tries++) {
+    const hw = vEnc === 'avc' && caps.avcHw && !BAD.has('avc-hw') ? 'prefer-hardware' : 'no-preference';
+    phase(copyV ? T('convCopy') : T('convEncode', { c: CODEC_LBL[vEnc] || vEnc }));
+    const s = await openSink(sink, name, F.mime);
+    const target = s ? new M.StreamTarget(s.w, { chunked: true }) : new M.BufferTarget();
+    const input = mkInput(it.file), output = new M.Output({ format: F.make(s), target });
+    const video = vt => {
+      if (copyV) return {};
+      const o = { codec: vEnc, bitrate: M.QUALITY_HIGH, forceTranscode: true, keyFrameInterval: 5, hardwareAcceleration: hw };
+      if (vt.displayWidth % 2 || vt.displayHeight % 2) { o.width = evenDown(vt.displayWidth); o.height = evenDown(vt.displayHeight); o.fit = 'fill'; }
+      return o;
+    };
+    const audio = at => {
+      const a = it.info.atracks.find(x => x.id === at.id);
+      if (aOK.includes(at.codec)) return {};
+      if (!a || !a.dec || !aEnc) return { discard: true };
+      return { codec: aEnc, bitrate: 192000, forceTranscode: true, ...(aEnc === 'opus' ? { sampleRate: 48000 } : {}), ...((a.ch || 2) > 2 ? { numberOfChannels: 2 } : {}) };
+    };
+    try {
+      conv = await M.Conversion.init({ input, output, ...trimOpt(X), video, audio });
+      if (!conv.isValid) throw new Error(T('cantConvert') + ' (' + conv.discardedTracks.map(d => d.reason).join(', ') + ')');
+      conv.onProgress = (p, done) => { const e = el(); prog(it, p, e, done && e > 1 ? dec((done / e).toFixed(1)) + '×' : '—'); };
+      await conv.execute();
+    } catch (e) {
+      if (s) { try { await s.w.abort?.(); } catch (x) {} if (sink.handle) try { await s.fh.remove(); } catch (x) {} else try { await sink.dir.removeEntry(name); } catch (x) {} }
+      if (!copyV && hw === 'prefer-hardware' && isEncoderError(e) && tries < 1) { BAD.add('avc-hw'); continue; }
+      throw e;
+    } finally { conv = null; try { input.dispose(); } catch (e) {} }
+    if (cancelled) throw new Error('cancelado');
+    const out = await finishOut(it, s, target, name, F.mime);
+    out.note = [copyV ? T('convNoteCopy', { f: F.ext.toUpperCase() }) : T('convNoteEnc', { f: F.ext.toUpperCase(), c: CODEC_LBL[vEnc] || vEnc }), it.info.subs ? T('subsLost') : '', T('tookTime', { d: t(el()) })].filter(Boolean).join('. ') + '.';
+    out.cmp = !copyV;
+    return out;
+  }
+}
+// GIF a video (MP4 o WebM): pesa mucho menos y se ve igual
+async function runGifVideo(it, sink) {
+  const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
+  const info = it.info, F = VFMT[opt.cv.gif], W = evenDown(info.w), H = evenDown(info.h), name = convName(it, F.ext);
+  let codec = F.v;
+  try { if (!await M.canEncodeVideo(codec, { width: W, height: H })) codec = await M.getFirstEncodableVideoCodec(F.make(false).getSupportedVideoCodecs(), { width: W, height: H }); } catch (e) {}
+  if (!codec) throw new Error(T('cantConvert'));
+  const loops = info.total < 3000 ? Math.min(10, Math.ceil(3000 / info.total)) : 1;   // un GIF muy corto se repite para que dure al menos 3 s
+  phase(T('convEncode', { c: CODEC_LBL[codec] || codec }));
+  const s = await openSink(sink, name, F.mime);
+  const target = s ? new M.StreamTarget(s.w, { chunked: true }) : new M.BufferTarget();
+  const output = new M.Output({ format: F.make(s), target });
+  const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d');
+  const src = new M.CanvasSource(cv, { codec, bitrate: M.QUALITY_HIGH, keyFrameInterval: 2 });
+  output.addVideoTrack(src);
+  try {
+    await output.start();
+    let ts = 0; const N = info.n * loops;
+    for (let r = 0, k = 0; r < loops; r++) for (let i = 0; i < info.n; i++, k++) {
+      if (cancelled) throw new Error('cancelado');
+      const { image } = await info.dec.decode({ frameIndex: i });
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); cx.drawImage(image, 0, 0, W, H); image.close();
+      const d = Math.max(0.02, info.dur[i] / 1000);
+      await src.add(ts, d); ts += d;
+      if (k % 4 === 0) prog(it, k / N, el(), '—');
+    }
+    src.close();
+    await output.finalize();
+  } catch (e) {
+    try { await output.cancel(); } catch (x) {}
+    if (s) { try { await s.w.abort?.(); } catch (x) {} }
+    throw e;
+  }
+  const out = await finishOut(it, s, target, name, F.mime);
+  out.note = T('gifVideoNote', { f: F.ext.toUpperCase(), w: W, h: H, d: t(el()) }) + (loops > 1 ? ' ' + T('gifLooped', { n: loops }) : '');
+  out.cmp = false;
+  return out;
+}
+
+// ---------- imágenes: guardar en cualquier formato ----------
+const flatten = c => { const o = new OffscreenCanvas(c.width, c.height), x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.drawImage(c, 0, 0); return o; };
+function rotateCanvas(c, deg) {
+  deg = ((deg % 360) + 360) % 360; if (!deg) return c;
+  const sw = deg % 180 !== 0, o = new OffscreenCanvas(sw ? c.height : c.width, sw ? c.width : c.height), x = o.getContext('2d');
+  x.translate(o.width / 2, o.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(c, -c.width / 2, -c.height / 2);
+  return o;
+}
+function makeBmp(c) {
+  const d = flatten(c).getContext('2d').getImageData(0, 0, c.width, c.height), w = d.width, h = d.height, px = d.data;
+  const row = (w * 3 + 3) & ~3, size = 54 + row * h, buf = new ArrayBuffer(size), v = new DataView(buf), u = new Uint8Array(buf);
+  v.setUint16(0, 0x4d42, true); v.setUint32(2, size, true); v.setUint32(10, 54, true); v.setUint32(14, 40, true);
+  v.setInt32(18, w, true); v.setInt32(22, h, true); v.setUint16(26, 1, true); v.setUint16(28, 24, true); v.setUint32(34, row * h, true); v.setInt32(38, 2835, true); v.setInt32(42, 2835, true);
+  for (let y = 0; y < h; y++) { let o = 54 + (h - 1 - y) * row, p = y * w * 4; for (let x = 0; x < w; x++, p += 4) { u[o++] = px[p + 2]; u[o++] = px[p + 1]; u[o++] = px[p]; } }
+  return new Blob([buf], { type: 'image/bmp' });
+}
+const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
+async function makeIco(c) {
+  const pngs = [];
+  for (const s of ICO_SIZES) {
+    // se achica por pasos para que el ícono pequeño no quede pixelado
+    let src = c; while (Math.max(src.width, src.height) > s * 2) { const h2 = new OffscreenCanvas(Math.max(1, Math.round(src.width / 2)), Math.max(1, Math.round(src.height / 2))), hx = h2.getContext('2d'); hx.imageSmoothingQuality = 'high'; hx.drawImage(src, 0, 0, h2.width, h2.height); src = h2; }
+    const o = new OffscreenCanvas(s, s), x = o.getContext('2d'), k = Math.min(s / src.width, s / src.height), w = src.width * k, h = src.height * k;
+    x.imageSmoothingQuality = 'high'; x.drawImage(src, (s - w) / 2, (s - h) / 2, w, h);
+    pngs.push(new Uint8Array(await (await o.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+  }
+  const n = ICO_SIZES.length, head = new DataView(new ArrayBuffer(6 + 16 * n));
+  head.setUint16(2, 1, true); head.setUint16(4, n, true);
+  let off = 6 + 16 * n;
+  ICO_SIZES.forEach((s, i) => { const e = 6 + i * 16; head.setUint8(e, s & 255); head.setUint8(e + 1, s & 255); head.setUint16(e + 4, 1, true); head.setUint16(e + 6, 32, true); head.setUint32(e + 8, pngs[i].length, true); head.setUint32(e + 12, off, true); off += pngs[i].length; });
+  return new Blob([head.buffer, ...pngs], { type: 'image/x-icon' });
+}
+// PDF sencillo: una página por imagen, del mismo tamaño que la imagen (el lado largo mide lo que una hoja A4)
+async function pdfPage(c) {
+  const jpg = new Uint8Array(await (await flatten(c).convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer());
+  const k = 842 / Math.max(c.width, c.height);
+  return { jpg, w: c.width, h: c.height, pw: +(c.width * k).toFixed(2), ph: +(c.height * k).toFixed(2) };
+}
+function makePdf(pages) {
+  const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+  const push = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (id, body) => { offs[id] = len; push(id + ' 0 obj\n'); body(); push('\nendobj\n'); };
+  push('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
+  const n = pages.length, total = 3 + n * 3;
+  obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => push(`<< /Type /Pages /Kids [${pages.map((_, i) => (3 + i * 3) + ' 0 R').join(' ')}] /Count ${n} >>`));
+  pages.forEach((p, i) => {
+    const pid = 3 + i * 3, cs = `q ${p.pw} 0 0 ${p.ph} 0 0 cm /Im0 Do Q`;
+    obj(pid, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.pw} ${p.ph}] /Resources << /XObject << /Im0 ${pid + 2} 0 R >> >> /Contents ${pid + 1} 0 R >>`));
+    obj(pid + 1, () => push(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+    obj(pid + 2, () => { push(`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpg.length} >>\nstream\n`); push(p.jpg); push('\nendstream'); });
+  });
+  const xref = len;
+  push(`xref\n0 ${total}\n0000000000 65535 f \n` + offs.slice(1, total).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+const IMG_MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', bmp: 'image/bmp', ico: 'image/x-icon', pdf: 'application/pdf' };
+async function encodeImage(c, k, alpha) {
+  if (k === 'jpg') return flatten(c).convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+  if (k === 'png') return c.convertToBlob({ type: 'image/png' });
+  if (k === 'webp') return c.convertToBlob({ type: 'image/webp', quality: 0.9 });
+  if (k === 'avif') return c.convertToBlob({ type: 'image/avif', quality: 0.8 });
+  if (k === 'bmp') return makeBmp(c);
+  if (k === 'ico') return makeIco(c);
+  if (k === 'pdf') return makePdf([await pdfPage(c)]);
+  // GIF de un solo cuadro
+  const src = { n: 1, dur: [100], w: c.width, h: c.height, alpha, total: 100, draw: async (i, cx, w2, h2) => { cx.clearRect(0, 0, w2, h2); cx.drawImage(c, 0, 0, w2, h2); } };
+  return new Blob([(await gifEncode(src, { scale: 1, step: 1, colors: 256, tol: 0 }, [0])).bytes], { type: 'image/gif' });
+}
+// Al recortar o girar una imagen se guarda en su mismo formato (HEIC, TIFF y otros raros pasan a JPG, o PNG si tienen transparencia)
+const editFmt = it => { const f = (it.info.fmt || '').toLowerCase(); return f === 'jpg' || f === 'png' || f === 'webp' ? f : f === 'avif' && canAvif ? 'avif' : it.info.alpha ? 'png' : 'jpg'; };
+async function gifFirstFrame(it) {
+  const { image } = await it.info.dec.decode({ frameIndex: 0 });
+  const c = new OffscreenCanvas(it.info.w, it.info.h); c.getContext('2d').drawImage(image, 0, 0); image.close();
+  return c;
+}
+async function runPdf(list, sink) {
+  const t0 = performance.now(), el = () => (performance.now() - t0) / 1000, pages = [];
+  phase(T('pdfWorking'));
+  for (let i = 0; i < list.length; i++) {
+    if (cancelled) throw new Error('cancelado');
+    pages.push(await pdfPage(cropCanvas(list[i].info.bmp, ctxOf(list[i]))));
+    prog(list[0], (i + 1) / list.length * 0.95, el(), '—');
+  }
+  const out = await writeOut(list[0], sink, makePdf(pages), T('pdfName') + '.pdf', 'application/pdf');
+  out.note = T('pdfNote', { n: pages.length, d: t(el()) });
+  return out;
+}
+
 // ---------- ajustes guardados, favoritos e historial ----------
-const CTL = ['res', 'vfmt', 'fps', 'rot', 'mute', 'gmax', 'speed', 'afx', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'notify'];
-const snap = () => ({ opt: JSON.parse(JSON.stringify(opt)), ctl: Object.fromEntries(CTL.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])) });
+const CTL = ['res', 'vfmt', 'fps', 'rot', 'mute', 'gmax', 'speed', 'afx', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'notify', 'pdfOne'];
+// el objetivo se guarda en los favoritos, pero al abrir la página siempre se pregunta qué hacer
+const snap = () => ({ goal, opt: JSON.parse(JSON.stringify(opt)), ctl: Object.fromEntries(CTL.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])) });
 function applySnap(sn) {
   if (!sn) return;
-  if (sn.opt) { const { act, ...rest } = sn.opt; Object.assign(opt, rest); opt.act = { ...ACT0, ...(act || {}) }; }
+  if (sn.opt) { const { act, cv, ...rest } = sn.opt; Object.assign(opt, rest); opt.cv = { ...CV0, ...(cv || {}) }; }
   for (const [id, v] of Object.entries(sn.ctl || {})) {
     const e = $(id); if (!e) continue;
     if (e.type === 'checkbox') e.checked = !!v && (id !== 'notify' || (!!window.Notification && Notification.permission === 'granted'));
@@ -1711,7 +2155,7 @@ $('favName').addEventListener('keydown', e => { if (e.key === 'Enter') favOk(); 
 $('favs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || busy) return;
   const f = store.get('favoritos') || [];
-  if (b.dataset.fav != null) { const x = f[+b.dataset.fav]; if (x) { applySnap(x.s); render(); refreshEstimate(); } }
+  if (b.dataset.fav != null) { const x = f[+b.dataset.fav]; if (x) { applySnap(x.s); if (x.s.goal && GOALS[x.s.goal]) setGoal(x.s.goal); else { render(); refreshEstimate(); } } }
   else if (b.dataset.fdel != null) { f.splice(+b.dataset.fdel, 1); store.set('favoritos', f); renderFavs(); }
 });
 function addHist(n, j, a, b) { const h = store.get('historial') || []; h.unshift({ n, j, a, b, d: Date.now() }); store.set('historial', h.slice(0, 40)); renderHist(); }

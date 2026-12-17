@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Compresor de video y GIF</title>
-<meta name="description" content="Comprime videos, GIFs e imágenes gratis, sin subirlos a ningún sitio y sin límite de tamaño. Quita fondos, mejora fotos, une y recorta videos. Reduce un episodio de 1 GB a unos 300 MB casi sin diferencia.">
+<meta name="description" content="Comprime y convierte videos, GIFs, fotos y audio gratis, sin subirlos a ningún sitio: HEIC a JPG, MOV a MP4, video a MP3, WebP a PNG, imágenes a PDF. Quita fondos, mejora fotos, une y recorta videos.">
 <link rel="canonical" href="https://pancracio38.github.io/compresor/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Compresor de video y GIF">
@@ -81,6 +81,23 @@ main{padding:28px 20px 40px}
 .qbar i{display:block;height:100%;background:#2fbf71;width:0}
 @media(max-width:620px){.qi{grid-template-columns:56px minmax(0,1fr)}.qsel{width:56px;height:42px}.qbtns{grid-column:1/-1;justify-content:flex-start}}
 .qtools{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+
+/* qué hacer */
+.goals{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.goal{display:flex;gap:14px;align-items:center;text-align:left;padding:14px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;min-height:80px;transition:border-color .15s,transform .15s}
+.goal:hover{border-color:var(--accent);transform:translateY(-1px)}
+.goal b{display:block;font-family:"Space Grotesk",Inter,sans-serif;font-size:18px;line-height:1.2}
+.goal small{display:block;color:var(--mute);font-size:14px;line-height:1.3;margin-top:3px}
+.gicon{width:48px;height:48px;border-radius:14px;background:var(--mint);color:#0c0c0c;display:grid;place-items:center;flex:none}
+.gicon svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.goalbar{display:flex;gap:14px;align-items:center;background:var(--card);border-radius:16px;padding:12px 14px}
+.goalbar>div{flex:1}
+.goalbar b{display:block;font-family:"Space Grotesk",Inter,sans-serif;font-size:20px;line-height:1.2}
+.goalbar small{color:var(--mute);font-size:14px}
+@media(max-width:560px){.goals{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.goal{flex-direction:column;align-items:flex-start;gap:10px;padding:12px}.goal small{font-size:13px}.goal b{font-size:16px}}
+.qi .meta .bad{color:var(--err)}
+.frames.noframes{display:none}
+#cvFmt .chip{min-width:72px;text-align:center;font-weight:600}
 
 /* recortar */
 #trimbox{margin-top:18px;background:var(--card);border-radius:14px;padding:16px}
@@ -228,12 +245,19 @@ footer p{margin:6px 0}
 <main class="wrap">
 <div id="nosupport" class="warn hidden" data-th="noSupport">Este navegador no puede comprimir. Abre la página en <b>Google Chrome</b> o <b>Microsoft Edge</b> actualizados.</div>
 
-<section class="step">
-<h2><span class="n">1</span><span data-t="s1">Elige tus videos, GIFs o imágenes</span></h2>
-<input type="file" id="file" multiple accept="video/*,image/*,.mp4,.mov,.mkv,.webm,.gif,.avi,.m4v,.jpg,.jpeg,.png,.webp" class="hidden">
+<section class="step" id="goalSec">
+<h2><span class="n">1</span><span data-t="s0">¿Qué quieres hacer?</span></h2>
+<p class="note hidden" id="goalHint" data-t="goalHint" style="margin:-4px 0 14px">Ya elegiste archivos: ahora dime qué hacer con ellos.</p>
+<div class="goals" id="goals"></div>
+<div class="goalbar hidden" id="goalBar"><span class="gicon" id="gbIcon"></span><div><b id="gbName"></b><small id="gbSub"></small></div><button class="mini" id="goalChange" data-t="goalChange">Cambiar</button></div>
+</section>
+
+<section class="step hidden" id="fileSec">
+<h2><span class="n">2</span><span data-t="s1">Elige tus archivos</span></h2>
+<input type="file" id="file" multiple accept="video/*,image/*,audio/*" class="hidden">
 <label id="drop" for="file" tabindex="0">
 <strong data-t="dropMain">Haz clic aquí o arrastra los archivos</strong>
-<span data-t="dropSub">Videos MP4, MOV, MKV o WebM · GIFs animados · puedes elegir varios</span>
+<span id="dropSub"></span>
 </label>
 <div id="fileinfo" class="hidden">
 <ul id="queue" aria-live="polite"></ul>
@@ -242,7 +266,7 @@ footer p{margin:6px 0}
 </div>
 
 <div id="trimbox" class="hidden">
-<h3 data-t="trimTitle">Recortar (opcional)</h3>
+<h3 id="trimTitle">Recortar (opcional)</h3>
 <p class="note" style="margin:0" id="trimHelp"></p>
 <div class="frames">
 <figure><canvas id="fa" width="320" height="180"></canvas><figcaption><label for="ta" data-t="start">Inicio</label><input id="ta" inputmode="decimal"></figcaption></figure>
@@ -264,13 +288,17 @@ footer p{margin:6px 0}
 <p id="readerr" class="warn hidden"></p>
 </section>
 
-<section class="step" id="step2">
-<h2><span class="n">2</span><span data-t="s2">Elige qué hacer</span></h2>
+<section class="step hidden" id="step2">
+<h2><span class="n">3</span><span data-t="s2b">Opciones</span></h2>
 <div class="favbox" id="favBox"><span class="lbl" data-t="favTitle">Mis ajustes</span><div class="chips" id="favs"></div><span class="note" style="margin:0" id="favEmpty" data-t="favEmpty">Guarda las opciones que más usas para repetirlas con un clic.</span>
 <button class="link" id="favSave" data-t="favSave">Guardar los ajustes actuales</button><span id="favForm" class="hidden"><input id="favName" maxlength="30" aria-label="Nombre"><button class="mini dark" id="favOk" data-t="save">Guardar</button></span></div>
-<div id="actionBox">
-<div class="chips seg" id="action" role="group" aria-label="Qué hacer"></div>
+<div id="cvBox" class="hidden" style="margin-bottom:18px">
+<span class="lbl" id="cvLbl"></span>
+<div class="chips" id="cvFmt" role="group"></div>
+<p class="note" id="cvNote"></p>
+<label class="check hidden" id="pdfOneBox"><input type="checkbox" id="pdfOne" checked><span data-t="pdfOneL">Juntar todas las imágenes en un solo PDF, en el orden de la lista</span></label>
 </div>
+<p class="note hidden" id="editNote" data-t="editNote" style="margin:0 0 16px">Se guarda con la misma calidad y resolución del original: solo cambia lo que edites aquí.</p>
 <div id="vmodeBox">
 <div class="chips seg" id="vmode" role="group" aria-label="Prioridad">
 <button class="chip" data-m="q" aria-pressed="true"><span data-t="mQ">Lo más liviano sin que se note</span><small data-t="mQs">calidad casi intacta, peso automático</small></button>
@@ -286,7 +314,7 @@ footer p{margin:6px 0}
 <button class="chip" data-q="media" aria-pressed="true"><span data-t="qM">Muy buena</span><small data-t="qMs">recomendada</small></button>
 <button class="chip" data-q="baja" aria-pressed="false"><span data-t="qB">Buena</span><small data-t="qBs">más liviana</small></button>
 </div>
-<p class="note" data-t="qHelp">Como hacen los que publican anime: se fija la calidad y el video usa solo los datos que cada escena necesita.</p>
+<p class="note" id="qHelp">Como hacen los que publican anime: se fija la calidad y el video usa solo los datos que cada escena necesita.</p>
 </div>
 <div id="sbox">
 <span class="lbl" data-t="finalSize">Peso final</span>
@@ -298,6 +326,7 @@ footer p{margin:6px 0}
 </div>
 <div>
 <div id="vidopts">
+<div id="resWrap">
 <label class="lbl" for="res" data-t="resolution">Resolución</label>
 <select id="res">
 <option value="auto" id="resAuto">Automática (recomendada)</option>
@@ -308,19 +337,22 @@ footer p{margin:6px 0}
 <option value="360">360p</option>
 </select>
 <p class="note" id="resNote"></p>
+</div>
+<div id="vfmtWrap">
 <label class="lbl" for="vfmt" style="margin-top:16px" data-t="format">Formato</label>
 <select id="vfmt">
 <option value="auto" data-t="fmtAuto">Automático: el que menos pesa</option>
 <option value="avc" data-t="fmtAvc">Compatible con todo (H.264)</option>
 </select>
 <p class="note" data-t="fmtNote">Elige “Compatible con todo” si lo vas a mandar por WhatsApp o abrir en un televisor o celular antiguo.</p>
+</div>
 <div class="two">
-<div><label class="lbl" for="fps" data-t="fps">Fluidez</label>
+<div id="fpsWrap"><label class="lbl" for="fps" data-t="fps">Fluidez</label>
 <select id="fps"><option value="0" data-t="fpsOrig">Original</option><option value="30" data-t="fps30">30 cuadros/s</option><option value="24" data-t="fps24">24 cuadros/s</option><option value="15" data-t="fps15">15 cuadros/s</option></select></div>
-<div><label class="lbl" for="rot" data-t="rotate">Girar</label>
+<div id="rotWrap"><label class="lbl" for="rot" data-t="rotate">Girar</label>
 <select id="rot"><option value="0" data-t="rot0">Sin girar</option><option value="90" data-t="rot90">90° a la derecha</option><option value="270" data-t="rot270">90° a la izquierda</option><option value="180" data-t="rot180">180°</option></select></div>
 </div>
-<label class="check"><input type="checkbox" id="mute"><span data-t="mute">Quitar el audio</span></label>
+<label class="check" id="muteWrap"><input type="checkbox" id="mute"><span data-t="mute">Quitar el audio</span></label>
 </div>
 <div id="gifopts" class="hidden">
 <label class="lbl" for="gmax" data-t="gmax">Tamaño máximo en píxeles</label>
@@ -349,7 +381,6 @@ footer p{margin:6px 0}
 <div id="afxWrap"><label class="lbl" for="afx" data-t="afxL">Mejorar el audio</label>
 <select id="afx"><option value="none" data-t="afxNone">No tocar</option><option value="norm" data-t="afxNorm">Volumen parejo</option><option value="clean" data-t="afxClean">Volumen parejo y menos ruido</option></select></div>
 </div>
-<label class="check hidden" id="mergeBox"><input type="checkbox" id="merge"><span data-t="mergeL">Unir todos los videos en uno solo, en el orden de la lista</span></label>
 <div id="bgopts" class="two extra hidden">
 <div><label class="lbl" for="bgModel" data-t="bgModelL">Tipo de imagen</label>
 <select id="bgModel"><option value="bg" data-t="bgPhoto">Foto</option><option value="anime" data-t="bgAnime">Dibujo o anime</option></select></div>
@@ -380,8 +411,8 @@ footer p{margin:6px 0}
 <p class="note" id="pWarn"></p>
 </section>
 
-<section class="step">
-<h2><span class="n">3</span><span data-t="s3">Listo</span></h2>
+<section class="step hidden" id="goSec">
+<h2><span class="n">4</span><span data-t="s3">Listo</span></h2>
 <div id="ready">
 <button class="go" id="go" disabled>Comprimir</button>
 <p class="note" id="readyNote"></p>
@@ -434,13 +465,14 @@ footer p{margin:6px 0}
 <details><summary data-t="f5q">El video comprimido no se abre en mi televisor o celular</summary><p data-t="f5a">Algunos equipos antiguos no leen HEVC o AV1. Comprímelo de nuevo eligiendo el formato “Compatible con todo (H.264)”, que se abre en cualquier lado.</p></details>
 <details><summary data-t="f6q">¿Se conservan los subtítulos?</summary><p data-t="f6a">Los subtítulos que vienen dentro del archivo (por ejemplo, en un MKV de anime) todavía no se conservan, porque el MP4 que crea la app no los admite. Si son importantes, guarda también el original.</p></details>
 <details><summary data-t="f8q">¿Cómo funciona “Quitar fondo” y “Mejorar calidad”?</summary><p data-t="f8a">Usan inteligencia artificial que corre en tu propio dispositivo, con la tarjeta gráfica (WebGPU). La primera vez se descarga el modelo (84 MB para quitar fondos, 5 MB para mejorar); después queda guardado y funciona sin internet. Tus imágenes nunca se suben.</p></details>
+<details><summary data-t="f10q">Tengo una foto HEIC (del iPhone o de Pinterest) y no la puedo usar</summary><p data-t="f10a">Elige “Convertir formato”, agrega la foto y elige JPG o PNG. La app abre HEIC, HEIF, AVIF, TIFF, SVG, ICO, BMP y WebP, y los guarda en el formato que la otra página o app sí acepta.</p></details>
 <details><summary data-t="f9q">¿Puedo mandar un video desde la galería del celular?</summary><p data-t="f9a">Sí, en Android: instala la app con “Instalar app” y luego, desde la galería, WhatsApp o cualquier app, toca Compartir → Compresor. El archivo se abre aquí listo para trabajar.</p></details>
 <details><summary data-t="f7q">¿Es gratis? ¿Tiene marca de agua?</summary><p data-t="f7a">Es gratis, sin cuenta y sin marca de agua. Puedes instalarla como app con el botón “Instalar app”.</p></details>
 </section>
 </main>
 <footer class="wrap">
-<p><span data-t="version">Versión</span> <span id="ver">3.1</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
-<p><span data-t="credits">Hecho con</span> <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0) <span data-t="and">y</span> <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT). <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> (MIT), <span data-t="models">modelos</span> <a href="https://github.com/xuebinqin/DIS" target="_blank" rel="noopener">IS-Net</a> (Apache-2.0, <span data-t="exportBy">exportado por</span> <a href="https://huggingface.co/imgly/isnet-general-onnx" target="_blank" rel="noopener">IMG.LY</a>), <a href="https://github.com/SkyTNT/anime-segmentation" target="_blank" rel="noopener">IS-Net anime</a> (Apache-2.0) <span data-t="and">y</span> <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN</a> (BSD-3). <span data-t="fonts">Letras Inter y Space Grotesk (OFL).</span> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
+<p><span data-t="version">Versión</span> <span id="ver">4.0</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
+<p><span data-t="credits">Hecho con</span> <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0) <span data-t="and">y</span> <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT), <a href="https://github.com/hoppergee/heic-to" target="_blank" rel="noopener">heic-to</a> / <a href="https://github.com/strukturag/libheif" target="_blank" rel="noopener">libheif</a> (LGPL-3.0), <a href="https://github.com/photopea/UTIF.js" target="_blank" rel="noopener">UTIF.js</a> (MIT), LAME (LGPL). <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> (MIT), <span data-t="models">modelos</span> <a href="https://github.com/xuebinqin/DIS" target="_blank" rel="noopener">IS-Net</a> (Apache-2.0, <span data-t="exportBy">exportado por</span> <a href="https://huggingface.co/imgly/isnet-general-onnx" target="_blank" rel="noopener">IMG.LY</a>), <a href="https://github.com/SkyTNT/anime-segmentation" target="_blank" rel="noopener">IS-Net anime</a> (Apache-2.0) <span data-t="and">y</span> <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN</a> (BSD-3). <span data-t="fonts">Letras Inter y Space Grotesk (OFL).</span> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
 </footer>
 
 <script src="i18n.js"></script>

@@ -58,9 +58,41 @@ const store = {
 if (!CAN_VIDEO && !CAN_GIF) $('nosupport').classList.remove('hidden');
 
 // ---------- instalar (como Sazón) ----------
+// El botón se ve siempre (menos dentro de la app ya instalada): si el navegador deja instalar directo, lo hace;
+// si no (iPhone, Samsung, dentro de WhatsApp…), muestra los pasos para ese celular.
 let deferred = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('install').classList.remove('hidden'); });
-$('install').addEventListener('click', async () => { if (!deferred) return; deferred.prompt(); try { await deferred.userChoice; } catch (e) {} deferred = null; $('install').classList.add('hidden'); });
+const UA = navigator.userAgent;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+const inApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)/i.test(UA);
+const samsung = /SamsungBrowser/i.test(UA);
+const phone = isIOS || /Android|Mobile/i.test(UA);
+function paintInst() {
+  const show = !standalone();
+  $('install').classList.toggle('hidden', !show);
+  $('instBox').classList.toggle('hidden', !show || !phone || Date.now() < (store.get('instLater') || 0));
+}
+function instSteps() {
+  if (inApp) return ['instInApp1', 'instInApp2', 'instInApp3'];
+  if (isIOS && /CriOS|FxiOS|EdgiOS/.test(UA)) return ['instIosOther1', 'instIosOther2', 'instIosOther3'];
+  if (isIOS) return ['instIos1', 'instIos2', 'instIos3', 'instIos4'];
+  if (samsung) return ['instSam1', 'instSam2', 'instSam3'];
+  if (phone) return ['instAnd1', 'instAnd2', 'instAnd3', 'instAnd4'];
+  return ['instPc1', 'instPc2', 'instPc3'];
+}
+async function instalar() {
+  if (deferred) { deferred.prompt(); try { await deferred.userChoice; } catch (e) {} deferred = null; paintInst(); return; }
+  setHTML($('instSteps'), instSteps().map(k => `<li>${esc(T(k))}</li>`).join(''));
+  $('instDlg').showModal ? $('instDlg').showModal() : $('instDlg').setAttribute('open', '');
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; paintInst(); });
+window.addEventListener('appinstalled', () => { deferred = null; store.set('instLater', Date.now() + 3650 * 864e5); paintInst(); });
+$('install').addEventListener('click', instalar);
+$('instGo').addEventListener('click', instalar);
+$('instNo').addEventListener('click', () => { store.set('instLater', Date.now() + 7 * 864e5); paintInst(); });
+$('instOk').addEventListener('click', () => $('instDlg').close ? $('instDlg').close() : $('instDlg').removeAttribute('open'));
+$('instDlg').addEventListener('click', e => { if (e.target === $('instDlg')) $('instDlg').close(); });
+paintInst();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- elegir archivos ----------

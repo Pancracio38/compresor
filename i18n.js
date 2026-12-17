@@ -195,6 +195,14 @@ Object.assign(S.es, {
   notifyTitle: 'Compresor: ¡listo!', notifyFail: 'Compresor: hubo un problema',
   f8q: '¿Cómo funcionan “Quitar fondo” y “Mejorar calidad”?', f8a: 'Usan inteligencia artificial que corre en tu propio dispositivo, con la tarjeta gráfica (WebGPU). La primera vez se descarga el modelo (84 MB para quitar fondos, 5 MB para mejorar); después queda guardado y funciona sin internet. Tus imágenes nunca se suben.',
   f9q: '¿Puedo mandar un video desde la galería del celular?', f9a: 'Sí, en Android: instala la app con “Instalar app” y luego, desde la galería, WhatsApp o cualquier app, toca Compartir → Compresor. El archivo se abre aquí listo para trabajar.',
+  instBoxT: 'Instala el Compresor en tu celular', instBoxP: 'Tenlo a un toque, con su propio ícono, como cualquier app. Funciona sin internet.', instGo: 'Instalar', instNo: 'Ahora no',
+  instTitle: 'Instalar el Compresor', instLead: 'Así queda con su ícono en la pantalla y se abre como cualquier app.', instOk: 'Entendido',
+  instInApp1: 'Estás viendo el Compresor dentro de otra app (por ejemplo WhatsApp o Facebook), y desde ahí no se puede instalar.', instInApp2: 'Toca los tres puntos ⋮ arriba a la derecha y elige “Abrir en Chrome” o “Abrir en el navegador”.', instInApp3: 'Ya en el navegador, vuelve a tocar “Instalar app”.',
+  instIosOther1: 'Toca el botón Compartir (el cuadrado con una flecha hacia arriba), arriba a la derecha o junto a la barra de direcciones.', instIosOther2: 'Toca “Agregar a pantalla de inicio” (si no aparece, abre este enlace en Safari).', instIosOther3: 'Toca “Agregar”. El ícono del Compresor aparecerá en la pantalla.',
+  instIos1: 'Abre este enlace en Safari (la brújula azul).', instIos2: 'Toca el botón Compartir: el cuadrado con una flecha hacia arriba, abajo en el centro.', instIos3: 'Desliza hacia abajo y toca “Agregar a inicio”.', instIos4: 'Toca “Agregar” arriba a la derecha. El ícono del Compresor aparecerá en la pantalla.',
+  instSam1: 'Toca el menú ≡ (tres rayas) abajo a la derecha.', instSam2: 'Elige “Añadir página a” y luego “Pantalla de inicio” (o “Pantalla Aplicaciones”).', instSam3: 'Confirma con “Añadir”.',
+  instAnd1: 'Toca los tres puntos ⋮ arriba a la derecha de Chrome.', instAnd2: 'Elige “Instalar aplicación” o “Agregar a la pantalla principal”.', instAnd3: 'Confirma con “Instalar” o “Agregar”. El ícono del Compresor aparecerá con tus apps.', instAnd4: 'Si no ves la opción, recarga la página, espera unos segundos y vuelve a mirar el menú.',
+  instPc1: 'En Chrome o Edge, busca el ícono de instalar (una pantalla con una flecha) a la derecha de la barra de direcciones.', instPc2: 'O abre el menú ⋮ y elige “Transmitir, guardar y compartir” → “Instalar página como app” (en Edge: “Aplicaciones” → “Instalar este sitio como aplicación”).', instPc3: 'Para el celular, abre este mismo enlace en el navegador del teléfono y toca “Instalar app”.',
   models: 'modelos', exportBy: 'exportado por', resultLbl: 'Medidas del resultado'
 });
 Object.assign(S.en, {
@@ -249,6 +257,14 @@ Object.assign(S.en, {
   notifyTitle: 'Compressor: done!', notifyFail: 'Compressor: something went wrong',
   f8q: 'How do “Remove background” and “Enhance quality” work?', f8a: 'They use AI that runs on your own device, with the graphics card (WebGPU). The first time the model is downloaded (84 MB for backgrounds, 5 MB for enhancing); then it stays saved and works offline. Your images are never uploaded.',
   f9q: 'Can I send a video from my phone gallery?', f9a: 'Yes, on Android: install the app with “Install app” and then, from the gallery, WhatsApp or any app, tap Share → Compresor. The file opens here ready to go.',
+  instBoxT: 'Install the Compressor on your phone', instBoxP: 'Keep it one tap away, with its own icon, like any app. Works offline.', instGo: 'Install', instNo: 'Not now',
+  instTitle: 'Install the Compressor', instLead: 'It gets its own icon on your screen and opens like any app.', instOk: 'Got it',
+  instInApp1: 'You are viewing the Compressor inside another app (like WhatsApp or Facebook), and it cannot be installed from there.', instInApp2: 'Tap the three dots ⋮ at the top right and choose “Open in Chrome” or “Open in browser”.', instInApp3: 'Once in the browser, tap “Install app” again.',
+  instIosOther1: 'Tap the Share button (the square with an up arrow), at the top right or next to the address bar.', instIosOther2: 'Tap “Add to Home Screen” (if it is missing, open this link in Safari).', instIosOther3: 'Tap “Add”. The Compressor icon will appear on your screen.',
+  instIos1: 'Open this link in Safari (the blue compass).', instIos2: 'Tap the Share button: the square with an up arrow, at the bottom center.', instIos3: 'Scroll down and tap “Add to Home Screen”.', instIos4: 'Tap “Add” at the top right. The Compressor icon will appear on your screen.',
+  instSam1: 'Tap the ≡ menu (three lines) at the bottom right.', instSam2: 'Choose “Add page to” and then “Home screen” (or “Apps screen”).', instSam3: 'Confirm with “Add”.',
+  instAnd1: 'Tap the three dots ⋮ at the top right of Chrome.', instAnd2: 'Choose “Install app” or “Add to Home screen”.', instAnd3: 'Confirm with “Install” or “Add”. The Compressor icon will appear with your apps.', instAnd4: 'If you do not see the option, reload the page, wait a few seconds and check the menu again.',
+  instPc1: 'In Chrome or Edge, look for the install icon (a screen with an arrow) at the right of the address bar.', instPc2: 'Or open the ⋮ menu and choose “Cast, save and share” → “Install page as app” (in Edge: “Apps” → “Install this site as an app”).', instPc3: 'For your phone, open this same link in the phone browser and tap “Install app”.',
   models: 'models', exportBy: 'exported by', resultLbl: 'Result size'
 });
 const pick = () => { try { const s = localStorage.getItem('compresor.lang'); if (s === 'es' || s === 'en') return s; } catch (e) {} return /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en'; };

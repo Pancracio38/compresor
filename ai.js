@@ -43,13 +43,32 @@ async function session(name, onProg) {
   if (sessions[name]) return sessions[name];
   sessions[name] = (async () => {
     const bytes = await fetchModel(MODELS[name], onProg);
-    const eps = (await hasGPU()) ? ['webgpu', 'wasm'] : ['wasm'];
-    try { return await ort.InferenceSession.create(bytes, { executionProviders: eps, graphOptimizationLevel: 'all' }); }
-    catch (e) { if (eps[0] === 'webgpu') return ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }); throw e; }
+    const gpu = await hasGPU(), eps = gpu ? ['webgpu', 'wasm'] : ['wasm'];
+    let ses;
+    try { ses = await ort.InferenceSession.create(bytes, { executionProviders: eps, graphOptimizationLevel: 'all' }); }
+    catch (e) { if (!gpu) throw e; gpuOk = false; ses = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }); }
+    return { ses, bytes, gpu: gpu && gpuOk };
   })();
   sessions[name].catch(() => { delete sessions[name]; });
   return sessions[name];
 }
+// Ejecuta el modelo. Si la tarjeta gráfica falla a mitad de camino (pasa en celulares: el sistema
+// corta el trabajo o se queda sin memoria), se sigue con el procesador y no se vuelve a usar la GPU.
+async function run(name, feeds) {
+  const S = await session(name);
+  try { return await S.ses.run(feeds); }
+  catch (e) {
+    if (!S.gpu) throw e;
+    console.warn('WebGPU falló, se sigue con el procesador:', e);
+    gpuOk = false;
+    for (const k of Object.keys(sessions)) if (k !== name) delete sessions[k];
+    S.gpu = false;
+    try { S.ses.release(); } catch (x) {}
+    S.ses = await ort.InferenceSession.create(S.bytes, { executionProviders: ['wasm'] });
+    return S.ses.run(feeds);
+  }
+}
+const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 export const backend = async () => (await hasGPU()) ? 'webgpu' : 'wasm';
 
 const canvas = (w, h) => { const c = new OffscreenCanvas(w, h); return [c, c.getContext('2d', { willReadFrequently: true })]; };
@@ -58,7 +77,7 @@ const canvas = (w, h) => { const c = new OffscreenCanvas(w, h); return [c, c.get
 // kind: 'bg' (fotos, se estira a 1024×1024) o 'anime' (dibujos, se encuadra sin deformar)
 const S = 1024;
 export async function bgMask(src, w, h, onProg, kind = 'bg') {
-  const s = await session(kind, onProg);
+  const s = (await session(kind, onProg)).ses;
   const [c, cx] = canvas(S, S);
   let dx = 0, dy = 0, dw = S, dh = S;
   if (kind === 'anime') { const k = S / Math.max(w, h); dw = Math.round(w * k); dh = Math.round(h * k); dx = (S - dw) >> 1; dy = (S - dh) >> 1; }
@@ -66,7 +85,7 @@ export async function bgMask(src, w, h, onProg, kind = 'bg') {
   const px = cx.getImageData(0, 0, S, S).data, N = S * S, data = new Float32Array(3 * N);
   const off = kind === 'anime' ? 0 : 0.5;
   for (let i = 0, p = 0; i < N; i++, p += 4) for (let k = 0; k < 3; k++) data[k * N + i] = px[p + k] / 255 - off;
-  const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, S, S]) });
+  const out = await run(kind, { [s.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, S, S]) });
   const o = out[s.outputNames[0]].data;
   let mn = Infinity, mx = -Infinity; for (let i = 0; i < N; i++) { if (o[i] < mn) mn = o[i]; if (o[i] > mx) mx = o[i]; }
   const sc = kind === 'anime' ? 1 : (mx - mn > 1e-6 ? 1 / (mx - mn) : 1), base = kind === 'anime' ? 0 : mn;
@@ -95,8 +114,8 @@ export function applyMask(src, w, h, alpha, bg) {
 
 // ---- Mejorar la calidad: Real-ESRGAN ×4 por bloques (OS = 2 reduce cada bloque a la mitad) ----
 export async function upscale(src, w, h, onProg, isCancelled, OS = 4) {
-  const s = await session('up');
-  const T = 192, PAD = 12, SC = 4;
+  const s = (await session('up')).ses;
+  const T = mobile ? 96 : 192, PAD = 12, SC = 4;
   const [ic, icx] = canvas(w, h); icx.drawImage(src, 0, 0, w, h);
   const img = icx.getImageData(0, 0, w, h).data;
   const [oc, ocx] = canvas(w * OS, h * OS);
@@ -109,7 +128,7 @@ export async function upscale(src, w, h, onProg, isCancelled, OS = 4) {
     const ax = Math.max(0, x0 - PAD), ay = Math.max(0, y0 - PAD), bx = Math.min(w, x1 + PAD), by = Math.min(h, y1 + PAD);
     const tw = bx - ax, th = by - ay, N = tw * th, data = new Float32Array(3 * N);
     for (let yy = 0; yy < th; yy++) for (let xx = 0; xx < tw; xx++) { const q = ((ay + yy) * w + ax + xx) * 4, i = yy * tw + xx; data[i] = img[q] / 255; data[N + i] = img[q + 1] / 255; data[2 * N + i] = img[q + 2] / 255; }
-    const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, th, tw]) });
+    const out = await run('up', { [s.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, th, tw]) });
     const o = out[s.outputNames[0]].data, OW = tw * SC, OH = th * SC, ON = OW * OH;
     // solo se copia la parte central del bloque (sin el borde de solapamiento)
     const cx0 = (x0 - ax) * SC, cy0 = (y0 - ay) * SC, cw = (x1 - x0) * SC, ch = (y1 - y0) * SC;

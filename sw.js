@@ -26,6 +26,7 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET' || !r.url.startsWith(self.location.origin)) return;
   // los modelos de IA los guarda ai.js por su cuenta (son grandes: no se guardan dos veces)
   if (u.pathname.includes('/modelos/')) return;
+  if (u.pathname.includes('/descargas/')) return;   // la app de Android se descarga directo, sin guardarla aquí
   e.respondWith(
     fetch(r).then(res => {
       if (res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(r, cp)); }

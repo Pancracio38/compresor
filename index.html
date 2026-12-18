@@ -199,6 +199,18 @@ select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px
 #favName{min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:180px}
 .extra{margin-top:16px}
 #bgColor{width:64px;min-height:44px;padding:2px;border-radius:10px;border:1px solid var(--line);background:var(--bg);margin-top:8px}
+#stkPack{margin-top:18px;background:var(--card);border-radius:14px;padding:16px}
+#stkPack h3{margin:0 0 4px;font-size:18px}
+#stkPack input{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.stkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin:12px 0}
+.stk{aspect-ratio:1;padding:4px;border-radius:12px;border:2px solid transparent;background:repeating-conic-gradient(#e3e3e3 0 25%,#fff 0 50%) 0 0/14px 14px;cursor:pointer}
+.stk img{width:100%;height:100%;object-fit:contain;display:block}
+.stk[aria-pressed="true"]{border-color:var(--accent,#1d7a4c);box-shadow:0 0 0 2px var(--accent,#1d7a4c)}
+.stkbtns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.stkbtns .go{width:auto;flex:1 1 220px;margin:0}
+#stkHow{margin-top:12px}
+#stkHow summary{cursor:pointer;font-weight:600}
+#stkHow ol{margin:8px 0 0;padding-left:20px;line-height:1.5}
 .checker figure{background:repeating-conic-gradient(#e3e3e3 0 25%,#fff 0 50%) 0 0/20px 20px}
 /* historial */
 #hist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
@@ -401,6 +413,21 @@ footer p{margin:6px 0}
 <div><label class="lbl" for="frFmt" data-t="format">Formato</label>
 <select id="frFmt"><option value="jpg">JPG</option><option value="png" data-t="frPng">PNG (sin pérdida)</option><option value="webp">WebP</option></select></div>
 </div>
+<div id="stkopts" class="extra hidden">
+<div class="two">
+<div><label class="lbl" for="stkBg" data-t="stkBgL">Quitar el fondo</label>
+<select id="stkBg"><option value="no" data-t="stkBgNo">No (ya está recortado o no hace falta)</option><option value="bg" data-t="stkBgPhoto">Sí: es una foto</option><option value="anime" data-t="stkBgAnime">Sí: es un dibujo o anime</option></select></div>
+<div><label class="lbl" for="stkBorder" data-t="stkBorderL">Borde blanco</label>
+<select id="stkBorder"><option value="0" data-t="stkB0">Sin borde</option><option value="4" data-t="stkB4">Fino</option><option value="8" selected data-t="stkB8">Normal (como los de WhatsApp)</option><option value="14" data-t="stkB14">Grueso</option></select></div>
+</div>
+<div class="two extra">
+<div><label class="lbl" for="stkFit" data-t="stkFitL">Encaje en el cuadrado</label>
+<select id="stkFit"><option value="fit" data-t="stkFitFit">Entero, sin cortar nada</option><option value="fill" data-t="stkFitFill">Llenar el cuadrado (corta lo que sobra)</option></select></div>
+<div><label class="lbl" for="stkQual" data-t="stkQualL">Calidad</label>
+<select id="stkQual"><option value="alta" data-t="stkQa">Alta</option><option value="media" selected data-t="stkQm">Media (recomendada)</option><option value="baja" data-t="stkQb">Baja (más liviano)</option></select></div>
+</div>
+<p class="note" data-t="stkHelp">Cada sticker sale como WhatsApp lo pide: WebP de 512×512 con fondo transparente, hasta 100 KB (fijos) o 500 KB y 10 s (animados). Si se pasa del peso, se baja la calidad o los cuadros por segundo solo lo necesario.</p>
+</div>
 <p class="note hidden" id="aiNote"></p>
 <p class="note hidden" id="audioNote" data-t="audioNote">Se guarda el audio en M4A (AAC), que se abre en cualquier celular, PC o editor. Si el audio ya es AAC, se copia tal cual, sin perder calidad.</p>
 <p class="note hidden" id="applyAll" data-t="applyAll">Estas opciones se aplican a todos los archivos del mismo tipo en la lista.</p>
@@ -433,6 +460,27 @@ footer p{margin:6px 0}
 </div>
 <div id="summary" class="hidden" role="status"><h3 id="sumTitle"></h3><p id="sumText"></p></div>
 <p id="runerr" class="warn hidden"></p>
+<div id="stkPack" class="hidden">
+<h3 data-t="stkPackT">Tu paquete de stickers</h3>
+<p class="note" style="margin:0"><span id="stkCount"></span> <span data-t="stkPackHelp">Toca el que quieras usar como ícono del paquete.</span></p>
+<div class="stkgrid" id="stkGrid"></div>
+<div class="two">
+<div><label class="lbl" for="stkName" data-t="stkNameL">Nombre del paquete</label><input id="stkName" maxlength="128" data-tp="stkNameDef" placeholder="Mis stickers"></div>
+<div><label class="lbl" for="stkAuthor" data-t="stkAuthorL">Autor</label><input id="stkAuthor" maxlength="128" data-tp="stkAuthorDef" placeholder="Yo"></div>
+</div>
+<p class="note hidden" id="stkMix" data-t="stkMixed"></p>
+<p class="warn hidden" id="stkWarn"></p>
+<div class="stkbtns"><button class="go" id="stkAdd" data-t="stkAdd">Añadir a WhatsApp</button><button class="ghost" id="stkZip" data-t="stkZip">Descargar paquete (.wastickers)</button></div>
+<details id="stkHow"><summary data-t="stkHowT">¿Cómo se añade a WhatsApp?</summary>
+<ol>
+<li data-th="stkHow1"></li>
+<li data-th="stkHow2"></li>
+<li data-th="stkHow3"></li>
+</ol>
+<p class="note" data-th="stkHowIos"></p>
+<p class="note" data-t="stkHowChat">Para mandar uno solo sin armar el paquete: toca «Compartir» en ese sticker y elige WhatsApp.</p>
+</details>
+</div>
 
 <div id="compare" class="hidden">
 <div class="cmphead"><h3 id="cmpTitle"></h3><button class="mini" id="cmpClose" data-t="close">Cerrar</button></div>
@@ -471,7 +519,7 @@ footer p{margin:6px 0}
 </section>
 </main>
 <footer class="wrap">
-<p><span data-t="version">Versión</span> <span id="ver">4.0.2</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
+<p><span data-t="version">Versión</span> <span id="ver">4.1.0</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
 <p><span data-t="credits">Hecho con</span> <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0) <span data-t="and">y</span> <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT), <a href="https://github.com/hoppergee/heic-to" target="_blank" rel="noopener">heic-to</a> / <a href="https://github.com/strukturag/libheif" target="_blank" rel="noopener">libheif</a> (LGPL-3.0), <a href="https://github.com/photopea/UTIF.js" target="_blank" rel="noopener">UTIF.js</a> (MIT), LAME (LGPL). <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> (MIT), <span data-t="models">modelos</span> <a href="https://github.com/xuebinqin/DIS" target="_blank" rel="noopener">IS-Net</a> (Apache-2.0, <span data-t="exportBy">exportado por</span> <a href="https://huggingface.co/imgly/isnet-general-onnx" target="_blank" rel="noopener">IMG.LY</a>), <a href="https://github.com/SkyTNT/anime-segmentation" target="_blank" rel="noopener">IS-Net anime</a> (Apache-2.0) <span data-t="and">y</span> <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN</a> (BSD-3). <span data-t="fonts">Letras Inter y Space Grotesk (OFL).</span> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
 </footer>
 

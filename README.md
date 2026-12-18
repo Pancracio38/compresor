@@ -21,6 +21,7 @@ App web instalable (PWA) que reduce el peso de videos, GIFs e imágenes en el pr
 - **Convertir un video en GIF** (hasta 30 s) y **comprimir GIFs** a pesos muy bajos (256 KB, 512 KB…).
 - **Sacar solo el audio** en M4A.
 - **Imágenes**: quitar el fondo (modelo para fotos o para dibujos/anime, también en GIFs cuadro por cuadro), mejorar la calidad agrandando ×2 o ×4 con IA, y comprimir a WebP, JPG o PNG al peso elegido. La IA corre en el dispositivo con ONNX Runtime (WebGPU, o WebAssembly si no hay); los modelos se descargan la primera vez y quedan guardados.
+- **Stickers de WhatsApp**: de fotos, GIFs o videos (hasta 10 s), con fondo quitado opcional, borde blanco, WebP de 512×512 ajustado al peso que pide WhatsApp (100 KB fijos, 500 KB animados; el WebP animado se arma en el navegador). Se exporta el paquete (.wastickers, con ícono de 96×96) o se comparte a la app Android **Añadir stickers** (`descargas/anadir-stickers.apk`, código en un proyecto aparte), que lo añade a WhatsApp con su aviso oficial.
 - **Mis ajustes** (favoritos), **historial** local y **aviso** al terminar.
 - **Compartir → Compresor** desde la galería de Android (share target).
 - **Varios archivos a la vez**: en Chrome y Edge se guardan directo en una carpeta.

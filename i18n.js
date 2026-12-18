@@ -388,6 +388,74 @@ Object.assign(S.en, {
   job_vconv: 'Convert video', job_gconv: 'GIF to video', job_iconv: 'Convert image', job_iedit: 'Edit image', job_gedit: 'Edit GIF', job_acomp: 'Compress audio', job_pdf: 'PDF', job_edit: 'Edit video',
   f10q: 'I have a HEIC photo (from an iPhone or Pinterest) and can’t use it', f10a: 'Choose “Convert format”, add the photo and pick JPG or PNG. The app opens HEIC, HEIF, AVIF, TIFF, SVG, ICO, BMP and WebP, and saves them in the format the other site or app accepts.'
 });
+Object.assign(S.es, {
+  g_sticker: 'Stickers de WhatsApp', gs_sticker: 'De fotos, GIFs o videos, listos para añadir como paquete',
+  drop_sticker: 'Fotos, GIFs o videos (cortos)', go_sticker: 'Crear stickers', goStk: 'Crear sticker', job_stk: 'Sticker',
+  stkBgL: 'Quitar el fondo', stkBgNo: 'No (ya está recortado o no hace falta)', stkBgPhoto: 'Sí: es una foto', stkBgAnime: 'Sí: es un dibujo o anime',
+  stkBorderL: 'Borde blanco', stkB0: 'Sin borde', stkB4: 'Fino', stkB8: 'Normal (como los de WhatsApp)', stkB14: 'Grueso',
+  stkFitL: 'Encaje en el cuadrado', stkFitFit: 'Entero, sin cortar nada', stkFitFill: 'Llenar el cuadrado (corta lo que sobra)',
+  stkQualL: 'Calidad', stkQa: 'Alta', stkQm: 'Media (recomendada)', stkQb: 'Baja (más liviano)',
+  stkHelp: 'Cada sticker sale como WhatsApp lo pide: WebP de 512×512 con fondo transparente, hasta 100 KB (fijos) o 500 KB y 10 s (animados). Si se pasa del peso, se baja la calidad o los cuadros por segundo solo lo necesario.',
+  stkPlanLbl: 'Resultado', stkStillT: 'Sticker fijo', stkAnimT: 'Sticker animado',
+  stkPlanStill: 'WebP de 512×512 con fondo transparente, hasta 100 KB.',
+  stkPlanAnim: 'WebP animado de 512×512, {d} s, hasta 500 KB. Elige con el recorte de arriba qué parte usar.',
+  stkCutPlan: 'Un sticker animado dura como máximo 10 s: se usarán los primeros 10 s. Acorta el recorte para elegir otra parte.',
+  stkCut: 'Se usaron los primeros 10 s.',
+  stkBgSlow: 'Quitar el fondo se hace cuadro por cuadro ({n} cuadros): puede tardar varios minutos.',
+  stkNoWebp: 'Este navegador no puede crear stickers (WebP). Ábrelo en Chrome, Edge o Firefox.',
+  stkWorking: 'Armando el sticker…', stkEncoding: 'Ajustando el peso para WhatsApp…',
+  stkNoteStill: 'Sticker fijo de 512×512, {s} (calidad {q} %). Tardó {d}.',
+  stkNoteAnim: 'Sticker animado de 512×512, {s}: {n} cuadros en {sec} s ({fps} por segundo, calidad {q} %). Tardó {d}.',
+  stkTooBig: 'No se pudo bajar de 500 KB: acorta el recorte de tiempo o baja la calidad.',
+  sufSticker: ' - sticker',
+  stkDoneText: 'Abajo está tu paquete: elige el ícono, ponle nombre y añádelo a WhatsApp.',
+  stkPackT: 'Tu paquete de stickers', stkKindAnim: 'animados', stkKindStill: 'fijos', stkPackHelp: 'Toca el que quieras usar como ícono del paquete.', stkCount: '{n} stickers {t}.', stkIconFor: 'Usar {n} como ícono',
+  stkNameL: 'Nombre del paquete', stkAuthorL: 'Autor', stkNameDef: 'Mis stickers', stkAuthorDef: 'Compresor',
+  stkMin: 'WhatsApp pide al menos 3 stickers por paquete: agrega {n} más arriba y vuelve a tocar «Crear»: los que ya hiciste se mantienen.',
+  stkMax: 'Un paquete admite hasta 30 stickers: se usarán los primeros 30.',
+  stkMixed: 'WhatsApp no deja mezclar fijos y animados en un paquete: los fijos se guardarán como animados (se ven igual).',
+  stkAdd: 'Añadir a WhatsApp', stkZip: 'Descargar paquete (.wastickers)', stkNoShare: 'Este celular no deja compartir los stickers. Usa «Descargar paquete».',
+  stkHowT: '¿Cómo se añade a WhatsApp?',
+  stkHow1: 'En Android, instala una vez la app <a href="descargas/anadir-stickers.apk" download>Añadir stickers</a> (gratis, pesa menos de 1 MB y no tiene anuncios). Android avisará que viene de fuera de Play Store: permite «Instalar apps desconocidas» para tu navegador.',
+  stkHow2: 'Toca <b>Añadir a WhatsApp</b> y elige <b>Añadir stickers</b> en la lista. WhatsApp preguntará si quieres añadir el paquete.',
+  stkHow3: 'También puedes tocar <b>Descargar paquete</b> y abrir el archivo .wastickers con «Añadir stickers» o con la app gratuita Sticker Maker.',
+  stkHowIos: 'En iPhone: descarga el paquete y ábrelo con la app gratuita <b>Sticker Maker</b> (App Store); desde ahí se añade a WhatsApp.',
+  stkHowChat: 'Para mandar uno solo sin armar el paquete: toca «Compartir» en ese sticker y elige WhatsApp.'
+});
+Object.assign(S.en, {
+  g_sticker: 'WhatsApp stickers', gs_sticker: 'From photos, GIFs or videos, ready to add as a pack',
+  drop_sticker: 'Photos, GIFs or (short) videos', go_sticker: 'Make stickers', goStk: 'Make sticker', job_stk: 'Sticker',
+  stkBgL: 'Remove the background', stkBgNo: 'No (already cut out or not needed)', stkBgPhoto: 'Yes: it’s a photo', stkBgAnime: 'Yes: it’s a drawing or anime',
+  stkBorderL: 'White outline', stkB0: 'No outline', stkB4: 'Thin', stkB8: 'Normal (like WhatsApp’s)', stkB14: 'Thick',
+  stkFitL: 'Fit in the square', stkFitFit: 'Whole, nothing cut', stkFitFill: 'Fill the square (cuts what sticks out)',
+  stkQualL: 'Quality', stkQa: 'High', stkQm: 'Medium (recommended)', stkQb: 'Low (lighter)',
+  stkHelp: 'Each sticker comes out the way WhatsApp asks: 512×512 WebP with a transparent background, up to 100 KB (still) or 500 KB and 10 s (animated). If it’s too heavy, only as much quality or frame rate as needed is lowered.',
+  stkPlanLbl: 'Result', stkStillT: 'Still sticker', stkAnimT: 'Animated sticker',
+  stkPlanStill: '512×512 WebP with a transparent background, up to 100 KB.',
+  stkPlanAnim: '512×512 animated WebP, {d} s, up to 500 KB. Use the trim above to choose which part.',
+  stkCutPlan: 'An animated sticker lasts 10 s at most: the first 10 s will be used. Shorten the trim to pick another part.',
+  stkCut: 'The first 10 s were used.',
+  stkBgSlow: 'The background is removed frame by frame ({n} frames): it can take several minutes.',
+  stkNoWebp: 'This browser can’t make stickers (WebP). Open it in Chrome, Edge or Firefox.',
+  stkWorking: 'Making the sticker…', stkEncoding: 'Fitting the size for WhatsApp…',
+  stkNoteStill: '512×512 still sticker, {s} (quality {q} %). Took {d}.',
+  stkNoteAnim: '512×512 animated sticker, {s}: {n} frames in {sec} s ({fps} per second, quality {q} %). Took {d}.',
+  stkTooBig: 'Couldn’t get under 500 KB: shorten the trim or lower the quality.',
+  sufSticker: ' - sticker',
+  stkDoneText: 'Your pack is below: choose the icon, name it and add it to WhatsApp.',
+  stkPackT: 'Your sticker pack', stkKindAnim: 'animated', stkKindStill: 'still', stkPackHelp: 'Tap the one you want as the pack icon.', stkCount: '{n} {t} stickers.', stkIconFor: 'Use {n} as the icon',
+  stkNameL: 'Pack name', stkAuthorL: 'Author', stkNameDef: 'My stickers', stkAuthorDef: 'Compresor',
+  stkMin: 'WhatsApp needs at least 3 stickers per pack: add {n} more above and tap “Make” again: the ones you already made are kept.',
+  stkMax: 'A pack holds up to 30 stickers: the first 30 will be used.',
+  stkMixed: 'WhatsApp doesn’t allow still and animated stickers in one pack: the still ones will be saved as animated (they look the same).',
+  stkAdd: 'Add to WhatsApp', stkZip: 'Download pack (.wastickers)', stkNoShare: 'This phone doesn’t allow sharing the stickers. Use “Download pack”.',
+  stkHowT: 'How do I add it to WhatsApp?',
+  stkHow1: 'On Android, install the <a href="descargas/anadir-stickers.apk" download>Add stickers</a> app once (free, under 1 MB, no ads). Android will warn it doesn’t come from the Play Store: allow “Install unknown apps” for your browser.',
+  stkHow2: 'Tap <b>Add to WhatsApp</b> and choose <b>Add stickers</b> in the list. WhatsApp will ask whether to add the pack.',
+  stkHow3: 'You can also tap <b>Download pack</b> and open the .wastickers file with “Add stickers” or with the free Sticker Maker app.',
+  stkHowIos: 'On iPhone: download the pack and open it with the free <b>Sticker Maker</b> app (App Store); it adds it to WhatsApp.',
+  stkHowChat: 'To send just one without making a pack: tap “Share” on that sticker and choose WhatsApp.'
+});
 const pick = () => { try { const s = localStorage.getItem('compresor.lang'); if (s === 'es' || s === 'en') return s; } catch (e) {} return /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en'; };
 window.LANG = pick();
 window.T = (k, v) => { let s = (S[window.LANG] && S[window.LANG][k]) ?? S.es[k] ?? k; if (v) for (const x in v) s = s.split('{' + x + '}').join(v[x]); return s; };
@@ -396,6 +464,7 @@ const apply = () => {
   document.title = window.T('title');
   document.querySelectorAll('[data-t]').forEach(el => { el.textContent = window.T(el.dataset.t); });
   document.querySelectorAll('[data-th]').forEach(el => { el.innerHTML = window.T(el.dataset.th); });
+  document.querySelectorAll('[data-tp]').forEach(el => { el.placeholder = window.T(el.dataset.tp); });
   const b = document.getElementById('lang');
   if (b) { b.textContent = window.LANG === 'es' ? 'EN' : 'ES'; b.setAttribute('aria-label', window.LANG === 'es' ? 'English' : 'Español'); }
 };

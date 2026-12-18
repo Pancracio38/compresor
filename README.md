@@ -20,7 +20,7 @@ App web instalable (PWA) que reduce el peso de videos, GIFs e imágenes en el pr
 - **Sacar fotos** de un video: un cuadro, una hoja con 16 miniaturas o un cuadro cada N segundos (en ZIP o en una carpeta).
 - **Convertir un video en GIF** (hasta 30 s) y **comprimir GIFs** a pesos muy bajos (256 KB, 512 KB…).
 - **Sacar solo el audio** en M4A.
-- **Imágenes**: quitar el fondo (modelo para fotos o para dibujos/anime, también en GIFs cuadro por cuadro), mejorar la calidad agrandando ×2 o ×4 con IA, y comprimir a WebP, JPG o PNG al peso elegido. La IA corre en el dispositivo con ONNX Runtime (WebGPU, o WebAssembly si no hay); los modelos se descargan la primera vez y quedan guardados.
+- **Imágenes**: quitar el fondo (modelo para fotos o para dibujos/anime, también en GIFs cuadro por cuadro), mejorar la calidad agrandando ×2 o ×4 con IA, y comprimir a WebP, JPG o PNG al peso elegido. La IA corre en el dispositivo con ONNX Runtime (WebGPU, o WebAssembly si no hay); los modelos se descargan la primera vez y quedan guardados. También se puede elegir a mano qué se queda: tocas o pintas sobre la pieza y la app la encuentra entera (en GIFs y videos la sigue cuadro a cuadro). La velocidad de la IA se ajusta sola al equipo (en celulares potentes usa la tarjeta gráfica) y se puede cambiar a mano.
 - **Stickers de WhatsApp**: de fotos, GIFs o videos (hasta 10 s), con fondo quitado opcional, borde blanco, WebP de 512×512 ajustado al peso que pide WhatsApp (100 KB fijos, 500 KB animados; el WebP animado se arma en el navegador). Se exporta el paquete (.wastickers, con ícono de 96×96) o se comparte a la app Android **Añadir stickers** (`descargas/anadir-stickers.apk`, código en un proyecto aparte), que lo añade a WhatsApp con su aviso oficial.
 - **Mis ajustes** (favoritos), **historial** local y **aviso** al terminar.
 - **Compartir → Compresor** desde la galería de Android (share target).
@@ -43,3 +43,4 @@ Modelos en `modelos/`:
 - `isnet-general.onnx`: [IS-Net / DIS](https://github.com/xuebinqin/DIS) (Apache-2.0), exportado por [IMG.LY](https://huggingface.co/imgly/isnet-general-onnx).
 - `isnet-anime.onnx`: [anime-segmentation](https://github.com/SkyTNT/anime-segmentation) de SkyTNT (Apache-2.0), versión ONNX de [BritishWerewolf/IS-Net-Anime](https://huggingface.co/BritishWerewolf/IS-Net-Anime) pasada a fp16.
 - `realesr-general-x4v3.onnx`: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD-3-Clause).
+- `mobilesam-encoder.onnx` y `sam-decoder.onnx`: [MobileSAM](https://github.com/ChaoningZhang/MobileSAM) y [Segment Anything](https://github.com/facebookresearch/segment-anything) (Apache-2.0), versión ONNX de [Heliosoph/sam-onnx](https://huggingface.co/Heliosoph/sam-onnx). Ver `LICENSE-mobilesam.md`.

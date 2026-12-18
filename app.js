@@ -464,6 +464,7 @@ function render() {
   renderChips();
   renderTrim();
   renderCrop();
+  renderSel();
   plan();
   renderFavs();
   renderPack();
@@ -984,7 +985,7 @@ async function runGif(it, sink) {
   else src = gifSrcFromDecoder(it.info, it.crop, ctxOf(it).spd);
   let base0 = fromVideo ? 0.2 : 0;
   const noBg = jobOf(it) === 'gifbg';
-  if (noBg) { src = await gifSrcMasked(src, p => prog(it, p * 0.5, el(), '—')); base0 = 0.5; }
+  if (noBg) { src = hasSel(it) ? await gifSrcSelected(src, it, p => prog(it, p * 0.5, el(), '—'), fillColor(), keyOfGif(it)) : await gifSrcMasked(src, p => prog(it, p * 0.5, el(), '—')); base0 = 0.5; }
   // al acelerar, si los cuadros quedarían de menos de 20 ms se juntan (los navegadores no muestran cuadros más cortos)
   const minStep = Math.max(1, Math.ceil(20 / (src.total / src.n) - 1e-9));
   try {
@@ -1064,7 +1065,8 @@ function plan() {
     $('pDet').innerHTML = esc(T(anim ? 'stkPlanAnim' : 'stkPlanStill', { d: dec(secs.toFixed(1)) }));
     const ws = [];
     if (anim && (it.kind === 'video' ? X.dur : it.info.total / 1000) > STK.secs + 0.05) { ws.push(T('stkCutPlan')); w.classList.add('bad'); }
-    if (anim && o.bg !== 'no') ws.push(T('stkBgSlow', { n: it.kind === 'gif' ? Math.min(it.info.n, Math.round(it.info.n * Math.min(1, STK.secs * 1000 / it.info.total))) : Math.round(secs * (phone ? Math.min(STK_Q[o.q].fps, 10) : STK_Q[o.q].fps)) }));
+    if (hasSel(it)) ws.push(T('selUsed'));
+    if (anim && (o.bg !== 'no' || hasSel(it))) ws.push(T('stkBgSlow', { n: it.kind === 'gif' ? Math.min(it.info.n, Math.round(it.info.n * Math.min(1, STK.secs * 1000 / it.info.total))) : Math.round(secs * (phone ? Math.min(STK_Q[o.q].fps, 10) : STK_Q[o.q].fps)) }));
     canWebp().then(ok => { if (!ok && sel === it) { w.textContent = T('stkNoWebp'); w.classList.add('bad'); } });
     w.textContent = ws.join(' ');
     return;
@@ -1108,7 +1110,7 @@ function plan() {
   if (job === 'bg' || job === 'up') {
     const sc = +$('upScale').value, fill = $('bgFill').value;
     $('pLbl').textContent = T('resultLbl');
-    if (job === 'bg') { $('pSize').textContent = `${X.w}×${X.h}`; $('pDet').textContent = T('planBg', { m: T($('bgModel').value === 'anime' ? 'bgAnime' : 'bgPhoto'), f: T(fill === 'none' ? 'planTransp' : 'planFilled') }); }
+    if (job === 'bg') { $('pSize').textContent = `${X.w}×${X.h}`; $('pDet').textContent = T('planBg', { m: T($('bgModel').value === 'anime' ? 'bgAnime' : 'bgPhoto'), f: T(fill === 'none' ? 'planTransp' : 'planFilled') }); if (hasSel(it)) w.textContent = T('selUsed'); }
     else { const L = upIn(X.w, X.h, sc), ow = L.w * sc, oh = L.h * sc; $('pSize').textContent = `${ow}×${oh}`; $('pDet').textContent = T('planUp', { w: Math.round(X.w), h: Math.round(X.h), s: sc }); if (L.k < 1) { w.textContent = T(phone ? 'upTooBigPhone' : 'upTooBig', { w: ow, h: oh }); } }
     if (batch) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
     return;
@@ -1158,7 +1160,7 @@ function plan() {
     const cap = gifCap({ w: X.w, h: X.h });
     $('pDet').innerHTML = `${esc(T('original'))}: <b>${X.w}×${X.h}</b>, ${esc(T('frames', { n: it.info.n }))}, ${esc(fmt(it.file.size))}<br>` + T('reducedBy', { p: red }) + (cap < 1 ? ' · ' + esc(T('atMost', { w: Math.round(X.w * cap), h: Math.round(X.h * cap) })) : '');
     if (tb >= it.file.size * 0.95) { w.textContent = T('alreadySmall'); w.classList.add('bad'); }
-    if (job === 'gifbg') { w.textContent = [w.textContent, T('gifBgSlow', { n: it.info.n })].filter(Boolean).join(' '); }
+    if (job === 'gifbg') { w.textContent = [w.textContent, hasSel(it) ? T('selUsed') : '', T('gifBgSlow', { n: it.info.n })].filter(Boolean).join(' '); }
   } else {
     $('pDet').innerHTML = esc(T('gifFromVideoPlan', { d: t(Math.min(X.dur / X.spd, GIF_MAX_SECS)) }));
     if (X.dur / X.spd > GIF_MAX_SECS + 0.05) { w.textContent = T('gifCut', { s: GIF_MAX_SECS }); w.classList.add('bad'); }
@@ -1814,10 +1816,11 @@ function cropCanvas(src, X) {
 // (una foto de 50 MP ocupa 200 MB por copia; con 3 o 4 copias, un celular de 4 GB se queda sin memoria y se cuelga)
 const MEM = navigator.deviceMemory || (phone ? 4 : 8);
 // en el celular la IA usa el procesador (más lento, con descansos): se procesa como máximo ~1 megapíxel de la original
-const UP_MAX = phone ? { side: 4096, px: 16e6, inPx: MEM >= 8 ? 1.5e6 : 1e6 } : { side: 8192, px: 40e6, inPx: Infinity };
+// en un celular potente (o con el modo rápido) se procesa mucho más
+const UPM = () => !phone ? { side: 8192, px: 40e6, inPx: Infinity } : aiTier && aiTier.fast ? { side: 6144, px: 24e6, inPx: MEM >= 8 ? 4e6 : 2.5e6 } : { side: 4096, px: 16e6, inPx: MEM >= 8 ? 1.5e6 : 1e6 };
 const BG_MAX = phone ? (MEM >= 6 ? 16e6 : 12e6) : 60e6;
 // Medidas de entrada para que el resultado de "Mejorar calidad" no pase del límite
-function upIn(w, h, sc) { const k = Math.min(1, UP_MAX.side / (Math.max(w, h) * sc), Math.sqrt(UP_MAX.px / (w * h * sc * sc)), Math.sqrt(UP_MAX.inPx / (w * h))); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), k }; }
+function upIn(w, h, sc) { const U = UPM(), k = Math.min(1, U.side / (Math.max(w, h) * sc), Math.sqrt(U.px / (w * h * sc * sc)), Math.sqrt(U.inPx / (w * h))); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), k }; }
 function shrink(src, W2, H2) { const c2 = new OffscreenCanvas(W2, H2), cx2 = c2.getContext('2d'); cx2.imageSmoothingQuality = 'high'; cx2.drawImage(src, 0, 0, W2, H2); return c2; }
 async function runImg(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
@@ -1844,13 +1847,13 @@ async function runImg(it, sink) {
       const m = $('bgModel').value, fill = fillColor();
       if (w * h > BG_MAX) { const k = Math.sqrt(BG_MAX / (w * h)); w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
       phase(T('aiWorking'));
-      const mask = await ai.bgMask(src, w, h, p => { phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('aiWorking')); prog(it, p * 0.8, el(), '—'); }, m);
+      const mask = hasSel(it) ? await selAlphaStill(it, src, w, h, phase) : await ai.bgMask(src, w, h, p => { phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('aiWorking')); prog(it, p * 0.8, el(), '—'); }, m);
       if (cancelled) throw new Error('cancelado');
       const outC = ai.applyMask(src, w, h, mask, fill);
       type = fill ? 'image/jpeg' : 'image/png';
       blob = await outC.convertToBlob({ type, quality: 0.92 });
       name = base + T('sufNoBg') + '.' + EXT[type];
-      note = T('bgNote', { m: T(m === 'anime' ? 'bgAnime' : 'bgPhoto'), w, h, d: t(el()) });
+      note = hasSel(it) ? T('bgNoteSel', { w, h, d: t(el()) }) : T('bgNote', { m: T(m === 'anime' ? 'bgAnime' : 'bgPhoto'), w, h, d: t(el()) });
     } else {
       const sc = +$('upScale').value, lim = upIn(w, h, sc);
       let pre = '';
@@ -1911,18 +1914,282 @@ async function gifSrcMasked(base, onProg, model = $('bgModel').value, fill = fil
   } catch (e) { frames.forEach(f => f.close()); throw e; }
   return { ...base, w: W, h: H, alpha: !fill, draw: async (i, cx2, w2, h2) => { cx2.clearRect(0, 0, w2, h2); cx2.drawImage(frames[i], 0, 0, w2, h2); }, close: () => { frames.forEach(f => f.close()); base.close && base.close(); } };
 }
-let aiGen = 0, gpuP = null;
+let aiGen = 0, aiTier = null;
 async function aiNote(job) {
-  const el = $('aiNote'), on = ['bg', 'gifbg', 'up'].includes(job) || (job === 'stk' && $('stkBg').value !== 'no');
-  el.classList.toggle('hidden', !on);
+  const el = $('aiNote'), useSel = SEL_JOBS.includes(job) && hasSel(sel), on = ['bg', 'gifbg', 'up'].includes(job) || (job === 'stk' && $('stkBg').value !== 'no') || useSel;
+  el.classList.toggle('hidden', !on); $('aiModeBox').classList.toggle('hidden', !on);
   if (!on) return;
-  const g = ++aiGen, model = job === 'up' ? 'up' : job === 'stk' ? $('stkBg').value : $('bgModel').value;
-  gpuP = gpuP || (async () => { try { if ((await loadAI()).cpuOnly) return false; return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) { return false; } })();
-  let cached = false; try { cached = await (await loadAI()).isModelCached(model); } catch (e) {}
-  const gpu = await gpuP;
+  const g = ++aiGen, model = job === 'up' ? 'up' : useSel ? 'samEnc' : job === 'stk' ? $('stkBg').value : $('bgModel').value;
+  let cached = false, tr = null;
+  try { const ai = await loadAI(); cached = await ai.isModelCached(model); tr = await ai.tier(); } catch (e) {}
   if (g !== aiGen) return;
-  el.textContent = [cached ? T('aiNoteReady') : T('aiNoteDl', { s: model === 'up' ? '5 MB' : '84 MB' }), gpu ? '' : T('aiNoteSlow')].filter(Boolean).join(' ');
+  const changed = !!tr && (!aiTier || aiTier.fast !== tr.fast); aiTier = tr;
+  if (tr) $('aiMode').value = tr.mode;
+  el.textContent = [cached ? T('aiNoteReady') : T('aiNoteDl', { s: model === 'up' ? '5 MB' : useSel ? '45 MB' : '84 MB' }), !tr ? '' : tr.gpu ? (tr.mobile ? T('aiNoteFastPhone') : '') : T('aiNoteSlow')].filter(Boolean).join(' ');
+  if (changed) plan();
 }
+$('aiMode').addEventListener('change', async () => {
+  const ai = await loadAI(); ai.setMode($('aiMode').value);
+  if (ai.resetTier()) { aiTier = null; render(); } else $('aiNote').textContent = T('aiModeReload');
+});
+
+// ---------- elegir a mano qué se queda (Segment Anything) ----------
+// Las marcas se guardan por cuadro (imagen: 0; GIF: número de cuadro; video: milisegundo) en coordenadas
+// 0–1 del cuadro completo, así sirven aunque después se recorte una zona.
+const SEL_JOBS = ['bg', 'gifbg', 'stk'];
+let selTool = 1, selView = null, selGen = 0, selBusy = false;
+const selOn = it => !!it && SEL_JOBS.includes(jobOf(it)) && it.st !== 'read' && it.st !== 'error' && !!it.info && !mergeOn();
+const hasSel = it => !!it && !!it.sel && Object.values(it.sel.marks).some(a => a.length);
+const selKeys = it => hasSel(it) ? Object.keys(it.sel.marks).filter(k => it.sel.marks[k].length).map(Number).sort((a, b) => a - b) : [];
+const selMulti = it => it.kind === 'video' || (it.kind === 'gif' && it.info.n > 1);
+const selDims = it => { const W0 = it.info.w, H0 = it.info.h, k = Math.min(1, 1024 / Math.max(W0, H0)); return { W0, H0, W: Math.max(1, Math.round(W0 * k)), H: Math.max(1, Math.round(H0 * k)) }; };
+// cuadro completo a ≤ 1024 px (lo que se ve en el editor)
+async function selFrame(it, key) {
+  const { W, H } = selDims(it), c = new OffscreenCanvas(W, H), cx = c.getContext('2d');
+  cx.imageSmoothingQuality = 'high';
+  if (it.kind === 'img') cx.drawImage(it.info.bmp, 0, 0, W, H);
+  else if (it.kind === 'gif') { const { image } = await it.info.dec.decode({ frameIndex: key }); cx.drawImage(image, 0, 0, W, H); image.close(); }
+  else {
+    const input = mkInput(it.file);
+    try { const v = await input.getPrimaryVideoTrack(), sink = new M.CanvasSink(v, { width: W, height: H, fit: 'fill', poolSize: 1 }), fr = await sink.getCanvas(key / 1000); if (fr) cx.drawImage(fr.canvas, 0, 0, W, H); }
+    finally { try { input.dispose(); } catch (e) {} }
+  }
+  return c;
+}
+// de coordenadas 0–1 del cuadro completo a píxeles del cuadro de trabajo (que puede venir recortado)
+function selTf(it, crop, w, h) {
+  const { W0, H0 } = selDims(it), r = crop || { x: 0, y: 0, w: W0, h: H0 }, sx = w / r.w, sy = h / r.h;
+  const f = p => [(p[0] * W0 - r.x) * sx, (p[1] * H0 - r.y) * sy];
+  f.s = Math.max(W0, H0) * Math.min(sx, sy);   // para el grosor del pincel
+  return f;
+}
+// Puntos dentro de la máscara del cuadro anterior: así el modelo sigue al personaje en el cuadro siguiente
+function selFollowPts(alpha, w, h) {
+  const st = Math.max(4, Math.round(Math.max(w, h) / 10)), d = Math.max(2, st >> 1), pts = [];
+  const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h ? alpha[y * w + x] : 0;
+  for (let y = st >> 1; y < h; y += st) for (let x = st >> 1; x < w; x += st) if (at(x, y) > 220 && at(x - d, y) > 200 && at(x + d, y) > 200 && at(x, y - d) > 200 && at(x, y + d) > 200) pts.push({ x, y, l: 1 });
+  if (pts.length > 10) { const k = pts.length / 10; return Array.from({ length: 10 }, (_, i) => pts[Math.floor(i * k)]); }
+  if (!pts.length) { let sx = 0, sy = 0, n = 0; for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (alpha[y * w + x] > 128) { sx += x; sy += y; n++; } if (n) pts.push({ x: sx / n, y: sy / n, l: 1 }); }
+  return pts;
+}
+// Calcula la máscara (alfa 0–255, w×h) con las marcas de un cuadro; extra: puntos para seguir al personaje
+async function selCompute(ai, E, src, w, h, acts, tf, prev, extra) {
+  let pts = [];
+  for (const a of acts) { const P = a.pts.map(tf), step = Math.max(1, Math.floor(P.length / 6)); for (let i = 0; i < P.length; i += step) pts.push({ x: P[i][0], y: P[i][1], l: a.l }); }
+  if (extra) pts = pts.concat(extra);
+  if (pts.length > 48) { const k = pts.length / 48; pts = Array.from({ length: 48 }, (_, i) => pts[Math.floor(i * k)]); }
+  if (!pts.length) return null;
+  const r = await ai.samMask(E, pts, prev);
+  const alpha = ai.refineMask(src, w, h, r.prob);
+  // lo pintado manda: el pincel rojo borra; el centro del trazo verde siempre se queda
+  const strokes = acts.filter(a => a.stroke);
+  if (strokes.length) {
+    const c = new OffscreenCanvas(w, h), cx = c.getContext('2d', { willReadFrequently: true });
+    cx.lineCap = cx.lineJoin = 'round';
+    for (const a of strokes) {
+      const P = a.pts.map(tf); cx.strokeStyle = a.l ? 'rgb(0,255,0)' : 'rgb(255,0,0)'; cx.lineWidth = Math.max(2, a.r * tf.s * (a.l ? 1 : 2));
+      cx.beginPath(); cx.moveTo(P[0][0], P[0][1]); for (const p of P) cx.lineTo(p[0], p[1]); cx.stroke();
+    }
+    const d = cx.getImageData(0, 0, w, h).data;
+    for (let i = 0, p = 0; i < alpha.length; i++, p += 4) if (d[p + 3] > 100) { if (d[p] > 127) alpha[i] = 0; else if (d[p + 1] > 127) alpha[i] = 255; }
+  }
+  return { alpha, low: r.low };
+}
+const selNeg = (it, key, tf) => { const a = it.sel && it.sel.marks[key]; return a ? a.filter(x => !x.l && !x.stroke).map(x => { const p = tf(x.pts[0]); return { x: p[0], y: p[1], l: 0 }; }) : []; };
+// Imagen fija: alfa del tamaño w×h
+async function selAlphaStill(it, src, w, h, onP) {
+  const ai = await loadAI();
+  await ai.samReady(p => onP && onP(p < 1 ? T('selDl', { p: Math.round(p * 100) }) : T('selWorking')));
+  const k = Math.min(1, 1024 / Math.max(w, h)), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
+  const c = shrink(src, W, H), key = selKeys(it)[0] || 0;
+  const E = await ai.samEmbed(c, W, H), r = await selCompute(ai, E, c, W, H, it.sel.marks[key] || [], selTf(it, ctxOf(it).crop, W, H));
+  if (!r) return null;
+  const m = new OffscreenCanvas(W, H), mx = m.getContext('2d'), id = mx.createImageData(W, H);
+  for (let i = 0, p = 0; i < r.alpha.length; i++, p += 4) { id.data[p] = id.data[p + 1] = id.data[p + 2] = 255; id.data[p + 3] = r.alpha[i]; }
+  mx.putImageData(id, 0, 0);
+  const big = new OffscreenCanvas(w, h), bx = big.getContext('2d', { willReadFrequently: true }); bx.imageSmoothingQuality = 'high'; bx.drawImage(m, 0, 0, w, h);
+  const d = bx.getImageData(0, 0, w, h).data, alpha = new Uint8ClampedArray(w * h);
+  for (let i = 0, p = 3; i < alpha.length; i++, p += 4) alpha[i] = d[p];
+  return alpha;
+}
+// GIF o video: cada cuadro con lo marcado; los cuadros sin marcas siguen al anterior
+// keyOf(i): la marca que corresponde al cuadro i (o null)
+async function gifSrcSelected(base, it, onProg, fill, keyOf) {
+  const ai = await loadAI();
+  await ai.samReady(p => phase(p < 1 ? T('selDl', { p: Math.round(p * 100) }) : T('selWorking')));
+  const k = Math.min(1, 640 / Math.max(base.w, base.h)), W = Math.max(2, Math.round(base.w * k)), H = Math.max(2, Math.round(base.h * k));
+  const tf = selTf(it, it.kind === 'gif' ? it.crop : ctxOf(it).crop, W, H), n = base.n, frames = new Array(n);
+  const keys = selKeys(it);
+  let first = -1; for (let i = 0; i < n; i++) if (keyOf(i) !== null) { first = i; break; }
+  if (first < 0) {   // lo marcado quedó fuera del recorte: se usa en el cuadro más cercano
+    let bd = Infinity; for (let i = 0; i < n; i++) { const d = Math.abs(keyOf.t(i) - keys[0]); if (d < bd) { bd = d; first = i; } }
+    const k0 = keys[0], orig = keyOf, fi = first; keyOf = i => i === fi ? k0 : orig(i); keyOf.t = orig.t;
+  }
+  const nearKey = i => { const kk = keyOf(i); if (kk !== null) return kk; let best = keys[0], bd = Infinity; for (const x of keys) { const d = Math.abs(x - (it.kind === 'gif' ? i : keyOf.t(i))); if (d < bd) { bd = d; best = x; } } return best; };
+  const c = new OffscreenCanvas(W, H), cx = c.getContext('2d', { willReadFrequently: true });
+  let done = 0;
+  const one = async (i, st) => {
+    if (cancelled) throw new Error('cancelado');
+    await base.draw(i, cx, W, H);
+    const E = await ai.samEmbed(c, W, H), kk = keyOf(i);
+    let r = kk !== null ? await selCompute(ai, E, c, W, H, it.sel.marks[kk], tf) : null;
+    if (!r && st) r = await selCompute(ai, E, c, W, H, [], tf, st.low, selFollowPts(st.alpha, W, H).concat(selNeg(it, nearKey(i), tf)));
+    if (!r && st) r = st;
+    if (!r) r = { alpha: new Uint8ClampedArray(W * H).fill(255), low: null };
+    frames[i] = await createImageBitmap(ai.applyMask(c, W, H, r.alpha, fill));
+    phase(T('selFrame', { i: ++done, n })); onProg(done / n);
+    return r;
+  };
+  try {
+    // desde el primer cuadro marcado hacia adelante, y después hacia atrás
+    let st = null, firstSt = null;
+    for (let i = first; i < n; i++) { st = await one(i, st); if (i === first) firstSt = st; }
+    st = firstSt; for (let i = first - 1; i >= 0; i--) st = await one(i, st);
+  } catch (e) { frames.forEach(f => f && f.close()); throw e; }
+  return { ...base, n, w: W, h: H, alpha: !fill, draw: async (i, cx2, w2, h2) => { cx2.clearRect(0, 0, w2, h2); cx2.drawImage(frames[i], 0, 0, w2, h2); }, close: () => { frames.forEach(f => f && f.close()); base.close && base.close(); } };
+}
+
+// ---- el editor ----
+const selOpen = () => !$('selBody').classList.contains('hidden');
+function selKeyRange(it) {
+  if (it.kind === 'gif') return { min: 0, max: it.info.n - 1, step: 1 };
+  if (it.kind === 'video') { const X = ctxOf(it); return { min: Math.round(X.a * 1000), max: Math.round(Math.min(X.b, X.a + (jobOf(it) === 'stk' ? STK.secs : 1e9)) * 1000), step: 40 }; }
+  return { min: 0, max: 0, step: 1 };
+}
+function renderSel() {
+  const it = sel, show = selOn(it);
+  $('selbox').classList.toggle('hidden', !show);
+  if (!show) return;
+  const keys = selKeys(it), multi = selMulti(it);
+  $('selSum').textContent = !keys.length ? T('selSumOff') : multi ? T('selSumMulti', { n: keys.length }) : T('selSumOn');
+  $('selToggle').textContent = selOpen() ? T('cropDone') : T(keys.length ? 'selEdit' : 'selOpen');
+  $('selToggle').setAttribute('aria-expanded', selOpen());
+  pressGroup('selTools', 'tool', String(selTool));
+  $('selFrameRow').classList.toggle('hidden', !multi);
+  ['selUndo', 'selClear'].forEach(id => $(id).disabled = busy || selBusy || !keys.length);
+  if (multi) {
+    const R = selKeyRange(it), r = $('selT');
+    r.min = R.min; r.max = R.max; r.step = R.step; r.disabled = busy;
+    if (it.selKey == null || it.selKey < R.min || it.selKey > R.max) it.selKey = keys.find(k => k >= R.min && k <= R.max) ?? R.min;
+    r.value = it.selKey;
+    $('selTLbl').textContent = it.kind === 'gif' ? T('selFrameN', { i: it.selKey + 1, n: it.info.n }) : tPrec(it.selKey / 1000);
+    const near = keys.length ? keys.reduce((a, b) => Math.abs(b - it.selKey) < Math.abs(a - it.selKey) ? b : a) : null;
+    $('selKeysNote').textContent = !keys.length ? T('selKeysNone') : keys.includes(it.selKey) ? T('selKeyHere') : T('selKeyFollow', { f: it.kind === 'gif' ? '#' + (near + 1) : tPrec(near / 1000) });
+  } else it.selKey = 0;
+  if (selOpen() && (!selView || selView.it !== it || selView.key !== it.selKey)) selLoad();
+}
+const selStatus = s => { $('selStatus').textContent = s || ''; $('selStatus').classList.toggle('hidden', !s); };
+async function selLoad() {
+  const it = sel, key = it.selKey || 0, g = ++selGen;
+  selView = { it, key, cv: null };
+  selBusy = true; renderSelBtns();
+  try {
+    selStatus(T('selLoading'));
+    const ai = await loadAI();
+    await ai.samReady(p => { if (g === selGen) selStatus(p < 1 ? T('selDl', { p: Math.round(p * 100) }) : T('selPreparing')); });
+    const cv = await selFrame(it, key); if (g !== selGen) return;
+    const { W, H } = selDims(it);
+    selView.cv = cv; selView.W = W; selView.H = H; selView.alpha = null;
+    selDraw();
+    selStatus(T('selPreparing'));
+    selView.E = await ai.samEmbed(cv, W, H); if (g !== selGen) return;
+    await selUpdate(g);
+    selStatus('');
+  } catch (e) { console.error(e); if (g === selGen) selStatus(T('selFailed')); }
+  finally { if (g === selGen) { selBusy = false; renderSelBtns(); } }
+}
+function renderSelBtns() { const k = sel && selKeys(sel).length; ['selUndo', 'selClear'].forEach(id => $(id).disabled = busy || selBusy || !k); }
+// recalcula la máscara del cuadro que se ve (si no tiene marcas, una vista previa de cómo lo sigue)
+async function selUpdate(g) {
+  const v = selView; if (!v || !v.E) return;
+  const ai = await loadAI(), it = v.it, tf = selTf(it, null, v.W, v.H), acts = (it.sel && it.sel.marks[v.key]) || [];
+  let r = null;
+  if (acts.length) r = await selCompute(ai, v.E, v.cv, v.W, v.H, acts, tf);
+  else if (hasSel(it) && selMulti(it)) {
+    // vista previa: lo marcado en el cuadro más cercano, seguido hasta aquí
+    const keys = selKeys(it), near = keys.reduce((a, b) => Math.abs(b - v.key) < Math.abs(a - v.key) ? b : a);
+    if (!v.near || v.near.key !== near) {
+      const ncv = await selFrame(it, near), nE = await ai.samEmbed(ncv, v.W, v.H);
+      v.near = { key: near, r: await selCompute(ai, nE, ncv, v.W, v.H, it.sel.marks[near], tf) };
+    }
+    if (v.near.r) r = await selCompute(ai, v.E, v.cv, v.W, v.H, [], tf, v.near.r.low, selFollowPts(v.near.r.alpha, v.W, v.H).concat(selNeg(it, near, tf)));
+  }
+  if (g !== undefined && g !== selGen) return;
+  v.alpha = r ? r.alpha : null;
+  selDraw();
+}
+function selDraw() {
+  const v = selView, cv = $('selCv'); if (!v || !v.cv) return;
+  cv.width = v.W; cv.height = v.H;
+  const x = cv.getContext('2d');
+  x.drawImage(v.cv, 0, 0);
+  if (v.alpha) {
+    // lo que se quita se ve oscuro y rojizo
+    const o = x.getImageData(0, 0, v.W, v.H), d = o.data;
+    for (let i = 0, p = 0; i < v.alpha.length; i++, p += 4) { const a = 1 - v.alpha[i] / 255; if (a > 0.02) { d[p] = d[p] * (1 - a * 0.6) + 120 * a * 0.6; d[p + 1] *= 1 - a * 0.7; d[p + 2] *= 1 - a * 0.7; } }
+    x.putImageData(o, 0, 0);
+  }
+  const acts = (v.it.sel && v.it.sel.marks[v.key]) || [], s = Math.max(v.W, v.H);
+  x.lineCap = x.lineJoin = 'round';
+  for (const a of acts) {
+    const col = a.l ? 'rgba(40,200,110,.85)' : 'rgba(230,60,60,.85)';
+    if (a.stroke) { x.strokeStyle = col; x.lineWidth = Math.max(2, a.r * s * 2); x.globalAlpha = 0.45; x.beginPath(); a.pts.forEach((p, i) => i ? x.lineTo(p[0] * v.W, p[1] * v.H) : x.moveTo(p[0] * v.W, p[1] * v.H)); x.stroke(); x.globalAlpha = 1; }
+    else { const p = a.pts[0]; x.fillStyle = col; x.strokeStyle = '#fff'; x.lineWidth = Math.max(2, s / 300); x.beginPath(); x.arc(p[0] * v.W, p[1] * v.H, Math.max(6, s / 70), 0, 7); x.fill(); x.stroke(); }
+  }
+}
+// tocar = marcar la pieza; arrastrar = pintar
+let selDrag = null;
+const selPt = e => { const b = $('selCv').getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+$('selCv').addEventListener('pointerdown', e => {
+  if (busy || !selView || !selView.E || selBusy) return;
+  e.preventDefault(); $('selCv').setPointerCapture(e.pointerId);
+  selDrag = { pts: [selPt(e)], moved: 0 };
+});
+$('selCv').addEventListener('pointermove', e => {
+  if (!selDrag) return;
+  const p = selPt(e), q = selDrag.pts[selDrag.pts.length - 1], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+  if (d < 0.006) return;
+  selDrag.pts.push(p); selDrag.moved += d;
+  // se ve el trazo mientras se pinta
+  const v = selView, x = $('selCv').getContext('2d'), s = Math.max(v.W, v.H);
+  x.strokeStyle = selTool ? 'rgba(40,200,110,.45)' : 'rgba(230,60,60,.45)'; x.lineWidth = Math.max(2, +$('selBrush').value * s * 2); x.lineCap = 'round';
+  x.beginPath(); x.moveTo(q[0] * v.W, q[1] * v.H); x.lineTo(p[0] * v.W, p[1] * v.H); x.stroke();
+});
+const selEnd = async () => {
+  const d = selDrag; selDrag = null; if (!d || !selView) return;
+  const it = selView.it, key = selView.key, stroke = d.moved > 0.03;
+  it.sel = it.sel || { marks: {}, hist: [] };
+  (it.sel.marks[key] = it.sel.marks[key] || []).push({ l: selTool, pts: stroke ? d.pts : [d.pts[0]], r: +$('selBrush').value, stroke });
+  it.sel.hist.push(key);
+  selAfterChange();
+};
+$('selCv').addEventListener('pointerup', selEnd);
+$('selCv').addEventListener('pointercancel', () => { selDrag = null; selDraw(); });
+async function selAfterChange() {
+  const g = ++selGen; selBusy = true; renderSelBtns(); selStatus(T('selWorking'));
+  if (selView) selView.near = null;
+  if (sel) sel.est = null;
+  try { await selUpdate(g); } catch (e) { console.error(e); }
+  if (g === selGen) { selBusy = false; selStatus(''); }
+  render();
+}
+$('selTools').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { selTool = +b.dataset.tool; renderSel(); } });
+$('selToggle').addEventListener('click', () => { $('selBody').classList.toggle('hidden'); if (!selOpen()) { selGen++; selView = null; selBusy = false; } renderSel(); });
+$('selT').addEventListener('input', e => { if (!sel) return; sel.selKey = +e.target.value; clearTimeout(selT_t); renderSel_lbl(); selT_t = setTimeout(() => renderSel(), 250); });
+let selT_t = null;
+const renderSel_lbl = () => { const it = sel; if (it) $('selTLbl').textContent = it.kind === 'gif' ? T('selFrameN', { i: it.selKey + 1, n: it.info.n }) : tPrec(it.selKey / 1000); };
+$('selUndo').addEventListener('click', () => {
+  const it = sel; if (!it || !it.sel || !it.sel.hist.length) return;
+  const key = it.sel.hist.pop(), a = it.sel.marks[key]; if (a) a.pop();
+  if (selMulti(it) && key !== it.selKey) it.selKey = key;
+  if (selView && selView.key === key) selAfterChange(); else render();
+});
+$('selClear').addEventListener('click', () => {
+  const it = sel; if (!it || !it.sel) return;
+  it.sel = null; if (selView) { selView.alpha = null; selView.near = null; selDraw(); } render();
+});
+const keyOfGif = it => { const f = i => it.sel.marks[i] && it.sel.marks[i].length ? i : null; f.t = i => i; return f; };
+const keyOfVideo = (it, a, fps) => { const keys = selKeys(it), f = i => { const t = (a + i / fps) * 1000, k = keys.find(x => Math.abs(x - t) <= 500 / fps); return k === undefined ? null : k; }; f.t = i => (a + i / fps) * 1000; return f; };
 
 // ---------- stickers de WhatsApp ----------
 // WhatsApp pide: WebP de 512×512 exactos, fondo transparente, fijos ≤ 100 KB, animados ≤ 500 KB y ≤ 10 s,
@@ -2041,7 +2308,13 @@ async function runSticker(it) {
   if (!anim) {
     phase(T('stkWorking'));
     let src = cropCanvas(it.kind === 'gif' ? await gifFirstFrame(it) : it.info.bmp, X), w = X.w, h = X.h;
-    if (o.bg !== 'no') {
+    if (hasSel(it)) {
+      const ai = await loadAI();
+      const k = Math.min(1, 1024 / Math.max(w, h)); if (k < 1) { w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
+      const alpha = await selAlphaStill(it, src, w, h, phase);
+      if (cancelled) throw new Error('cancelado');
+      if (alpha) src = ai.applyMask(src, w, h, alpha, null);
+    } else if (o.bg !== 'no') {
       const ai = await loadAI();
       const k = Math.min(1, 1024 / Math.max(w, h)); if (k < 1) { w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
       const mask = await ai.bgMask(src, w, h, p => { phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('aiWorking')); prog(it, p * 0.7, el(), '—'); }, o.bg);
@@ -2055,13 +2328,16 @@ async function runSticker(it) {
     note = T('stkNoteStill', { s: fmt(blob.size), q: Math.round(r.q * 100), d: t(el()) });
   } else {
     let src;
-    if (it.kind === 'video') { phase(T('readingFrames')); src = await stkVideoSrc(it, phone ? Math.min(qs.fps, 10) : qs.fps, p => prog(it, p * 0.15, el(), '—')); }
+    const vfps = phone && !(aiTier && aiTier.fast) ? Math.min(qs.fps, 10) : qs.fps;
+    if (it.kind === 'video') { phase(T('readingFrames')); src = await stkVideoSrc(it, vfps, p => prog(it, p * 0.15, el(), '—')); }
     else src = gifSrcFromDecoder(it.info, X.crop);
     try {
       // GIF largo: solo los primeros 10 s
       let n = src.n, acc = 0; for (let i = 0; i < src.n; i++) { acc += src.dur[i]; if (acc > STK.secs * 1000 + 1) { n = Math.max(1, i); break; } }
       const cut = src.cut || n < src.n;
-      if (o.bg !== 'no') { src = await gifSrcMasked({ ...src, n }, p => prog(it, 0.15 + p * 0.45, el(), '—'), o.bg, null); }
+      const useAI = hasSel(it) || o.bg !== 'no';
+      if (hasSel(it)) src = await gifSrcSelected({ ...src, n }, it, p => prog(it, 0.15 + p * 0.45, el(), '—'), null, it.kind === 'gif' ? keyOfGif(it) : keyOfVideo(it, X.a, vfps));
+      else if (o.bg !== 'no') { src = await gifSrcMasked({ ...src, n }, p => prog(it, 0.15 + p * 0.45, el(), '—'), o.bg, null); }
       // zona con dibujo de todos los cuadros juntos
       const W = src.w, H = src.h, cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d');
       let bx = null; const probe = Math.max(1, Math.floor(n / 12));
@@ -2072,7 +2348,7 @@ async function runSticker(it) {
       let step = Math.max(1, Math.ceil(n / maxN), Math.ceil(8 / (src.total / src.n)));
       const pickF = s => { const a = []; for (let i = 0; i < n; i += s) { let ms = 0; for (let j = i; j < Math.min(n, i + s); j++) ms += src.dur[j]; a.push({ i, ms }); } return a; };
       const enc = async (list, q, onF) => { const out = []; for (let j = 0; j < list.length; j++) { if (cancelled) throw new Error('cancelado'); await src.draw(list[j].i, cx, W, H); out.push({ bytes: await webpBytes(compose(cv, rect), q), ms: list[j].ms }); onF && onF(j + 1, list.length); if (j % 4 === 3) await tick(); } return out; };
-      const lim = STK.anim * 0.97, base = o.bg !== 'no' ? 0.6 : 0.15;
+      const lim = STK.anim * 0.97, base = useAI ? 0.6 : 0.15;
       phase(T('stkEncoding'));
       let q = qs.q0, list = pickF(step), res = null, tries = 0;
       // primero se estima con unos cuadros de muestra; después se hace entero y, si se pasa, se ajusta

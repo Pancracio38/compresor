@@ -4,13 +4,37 @@ import * as ort from './ort/ort.webgpu.min.mjs';
 
 ort.env.wasm.wasmPaths = new URL('./ort/', import.meta.url).href;
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-// En celulares la IA corre en el procesador y en segundo plano (un "worker"): con la tarjeta gráfica,
-// un celular sencillo (p. ej. Moto G52) se congela entero, porque la pantalla también la necesita.
+// Cómo trabaja la IA según el equipo:
+// - rápido: con la tarjeta gráfica (PC, y celulares potentes: 8 GB o más, 8 núcleos y una GPU moderna)
+// - seguro: con el procesador en segundo plano y con pausas (celulares sencillos: con la tarjeta gráfica
+//   un Moto G52 se congelaba entero, porque la pantalla también la necesita)
+// La persona puede elegirlo a mano (se guarda en este navegador).
 const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-export const cpuOnly = mobile || /[?&]cpu=1/.test(self.location.search);
-if (cpuOnly) ort.env.wasm.proxy = true;
+const MODE_KEY = 'compresor.iaModo';
+export const getMode = () => { try { const v = JSON.parse(localStorage.getItem(MODE_KEY)); return v === 'fast' || v === 'safe' ? v : 'auto'; } catch (e) { return 'auto'; } };
+export const setMode = v => { try { localStorage.setItem(MODE_KEY, JSON.stringify(v)); } catch (e) {} };
+let tierP = null;
+export function tier() {
+  return tierP || (tierP = (async () => {
+    const mode = /[?&]cpu=1/.test(self.location.search) ? 'safe' : getMode();
+    let adapter = null, info = {};
+    try { adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null; } catch (e) {}
+    try { if (adapter) info = adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : {}); } catch (e) {}
+    const desc = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ').toLowerCase();
+    const mem = navigator.deviceMemory || (mobile ? 4 : 8), cores = navigator.hardwareConcurrency || 4;
+    const weakGpu = /adreno-[2-6]xx|adreno[^0-9]*[2-6]\d\d\b|bifrost|midgard|powervr|img-tec|mali-[gt][0-6]\d\b/.test(desc);
+    const strong = !mobile || (mem >= 8 && cores >= 8 && !!adapter && !weakGpu);
+    const fast = mode === 'fast' ? true : mode === 'safe' ? false : strong;
+    const gpu = fast && !!adapter;
+    ort.env.wasm.proxy = mobile && !gpu;   // en segundo plano: la página no se traba
+    return { fast, gpu, mobile, strong, mode, desc };
+  })());
+}
 
 const MODELS = {
+  samEnc: { url: new URL('./modelos/mobilesam-encoder.onnx', import.meta.url).href, size: 28157093, cache: true },
+  // el decodificador es liviano y con la tarjeta gráfica cierra la pestaña de Chrome: siempre con el procesador
+  samDec: { url: new URL('./modelos/sam-decoder.onnx', import.meta.url).href, size: 16501323, cache: true, cpu: true },
   bg: { url: new URL('./modelos/isnet-general.onnx', import.meta.url).href, size: 88152708, cache: true },
   anime: { url: new URL('./modelos/isnet-anime.onnx', import.meta.url).href, size: 88070593, cache: true },
   up: { url: new URL('./modelos/realesr-general-x4v3.onnx', import.meta.url).href, size: 4866396, cache: true }
@@ -19,9 +43,7 @@ const sessions = {};
 let gpuOk = null;
 async function hasGPU() {
   if (gpuOk !== null) return gpuOk;
-  if (cpuOnly) return (gpuOk = false);
-  try { gpuOk = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) { gpuOk = false; }
-  return gpuOk;
+  return (gpuOk = (await tier()).gpu);
 }
 
 // Descarga con avance; el modelo grande queda guardado en el navegador para la próxima vez
@@ -49,7 +71,8 @@ async function session(name, onProg) {
   if (sessions[name]) return sessions[name];
   sessions[name] = (async () => {
     const bytes = await fetchModel(MODELS[name], onProg);
-    const gpu = await hasGPU(), eps = gpu ? ['webgpu', 'wasm'] : ['wasm'];
+    const cpuOnlyModel = MODELS[name].cpu || new RegExp('[?&]cpumodel=' + name + '\\b').test(self.location.search);
+    const gpu = !cpuOnlyModel && await hasGPU(), eps = gpu ? ['webgpu', 'wasm'] : ['wasm'];
     let ses;
     try { ses = await ort.InferenceSession.create(bytes, { executionProviders: eps, graphOptimizationLevel: 'all' }); }
     catch (e) { if (!gpu) throw e; gpuOk = false; ses = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }); }
@@ -74,6 +97,8 @@ async function run(name, feeds) {
     return S.ses.run(feeds);
   }
 }
+// el modo elegido a mano se aplica si todavía no se cargó ningún modelo (si no, al recargar la página)
+export function resetTier() { if (Object.keys(sessions).length) return false; tierP = null; gpuOk = null; return true; }
 export const backend = async () => (await hasGPU()) ? 'webgpu' : 'wasm';
 
 const canvas = (w, h) => { const c = new OffscreenCanvas(w, h); return [c, c.getContext('2d', { willReadFrequently: true })]; };
@@ -120,7 +145,10 @@ export function applyMask(src, w, h, alpha, bg) {
 // ---- Mejorar la calidad: Real-ESRGAN ×4 por bloques (OS = 2 reduce cada bloque a la mitad) ----
 export async function upscale(src, w, h, onProg, isCancelled, OS = 4, alpha = false) {
   const s = (await session('up')).ses;
-  const T = cpuOnly ? 64 : 192, PAD = 10, SC = 4;
+  const tr = await tier(), gpu = await hasGPU();
+  const T = gpu ? (mobile ? 128 : 192) : 64, PAD = 10, SC = 4;
+  // descanso después de cada bloque, en proporción a lo que tardó (así se adapta a la rapidez del equipo)
+  const rest = !mobile ? 0 : tr.fast ? 0.12 : 0.4;
   const [ic, icx] = canvas(w, h); icx.drawImage(src, 0, 0, w, h);
   const img = icx.getImageData(0, 0, w, h).data;
   const [oc, ocx] = canvas(w * OS, h * OS);
@@ -147,11 +175,68 @@ export async function upscale(src, w, h, onProg, isCancelled, OS = 4, alpha = fa
     if (OS === SC) ocx.putImageData(part, x0 * SC, y0 * SC);
     else { const [tc, tcx] = canvas(cw, ch); tcx.putImageData(part, 0, 0); ocx.drawImage(tc, x0 * OS, y0 * OS, (x1 - x0) * OS, (y1 - y0) * OS); }
     onProg && onProg(++k / tiles.length);
-    // en el celular se descansa después de cada bloque, en proporción a lo que tardó: un celular lento
-    // descansa más. Así el procesador no va al 100 % todo el rato, el celular no se calienta y sigue respondiendo.
-    if (cpuOnly) await new Promise(r => setTimeout(r, Math.min(800, dt * 0.4)));
+    // en el celular se descansa un poco después de cada bloque: un celular lento descansa más.
+    // Así no va al 100 % todo el rato, no se calienta y sigue respondiendo.
+    if (rest) await new Promise(r => setTimeout(r, Math.min(800, dt * rest)));
   }
   // se conserva la transparencia original, si la había (sin copiar la imagen grande a la memoria)
   if (alpha) { ocx.globalCompositeOperation = 'destination-in'; ocx.imageSmoothingQuality = 'high'; ocx.drawImage(src, 0, 0, w * OS, h * OS); ocx.globalCompositeOperation = 'source-over'; }
   return oc;
+}
+
+// ---- Elegir a mano qué se queda: Segment Anything (MobileSAM). Un clic o un trazo marca una pieza
+// y el modelo encuentra toda la pieza. El codificador se corre una vez por imagen; cada clic es rápido.
+export async function samReady(onProg) {
+  let a = 0, b = 0; const upd = () => onProg && onProg(Math.min(1, (a * 28 + b * 16.5) / 44.5));
+  await Promise.all([session('samEnc', p => { a = p; upd(); }), session('samDec', p => { b = p; upd(); })]);
+}
+export const SAM_SIDE = 1024;
+export async function samEmbed(src, w, h) {
+  const s = (await session('samEnc')).ses;
+  const k = SAM_SIDE / Math.max(w, h), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
+  const [c, cx] = canvas(W, H); cx.imageSmoothingQuality = 'high'; cx.drawImage(src, 0, 0, W, H);
+  const px = cx.getImageData(0, 0, W, H).data, data = new Float32Array(W * H * 3);
+  for (let i = 0, p = 0; p < px.length; p += 4) { data[i++] = px[p]; data[i++] = px[p + 1]; data[i++] = px[p + 2]; }
+  const out = await run('samEnc', { [s.inputNames[0]]: new ort.Tensor('float32', data, [H, W, 3]) });
+  return { emb: out[s.outputNames[0]], k, w, h };
+}
+// pts: [{x, y, l}] en píxeles de la imagen (l = 1 se queda, 0 se quita). prev: máscara anterior (para seguir
+// a un personaje de un cuadro al siguiente). Devuelve la probabilidad (0–1) del tamaño w×h y la máscara chica.
+export async function samMask(E, pts, prev) {
+  const s = (await session('samDec')).ses;
+  const n = pts.length + 1, co = new Float32Array(n * 2), lb = new Float32Array(n);
+  pts.forEach((p, i) => { co[i * 2] = p.x * E.k; co[i * 2 + 1] = p.y * E.k; lb[i] = p.l ? 1 : 0; });
+  lb[n - 1] = -1;   // punto de relleno (como en el ejemplo oficial)
+  const feeds = {
+    image_embeddings: E.emb,
+    point_coords: new ort.Tensor('float32', co, [1, n, 2]),
+    point_labels: new ort.Tensor('float32', lb, [1, n]),
+    mask_input: prev ? prev : new ort.Tensor('float32', new Float32Array(256 * 256), [1, 1, 256, 256]),
+    has_mask_input: new ort.Tensor('float32', new Float32Array([prev ? 1 : 0]), [1]),
+    orig_im_size: new ort.Tensor('float32', new Float32Array([E.h, E.w]), [2])
+  };
+  const out = await run('samDec', feeds);
+  const m = out.masks.data, prob = new Float32Array(E.w * E.h);
+  for (let i = 0; i < prob.length; i++) prob[i] = 1 / (1 + Math.exp(-m[i]));
+  return { prob, low: out.low_res_masks };
+}
+// Bordes finos: "filtro guiado" (la máscara sigue los bordes reales de la imagen en vez de quedar redondeada)
+export function refineMask(src, w, h, prob) {
+  const [c, cx] = canvas(w, h); cx.drawImage(src, 0, 0, w, h);
+  const px = cx.getImageData(0, 0, w, h).data, N = w * h, I = new Float32Array(N);
+  for (let i = 0, p = 0; i < N; i++, p += 4) I[i] = (px[p] * 0.299 + px[p + 1] * 0.587 + px[p + 2] * 0.114) / 255;
+  const r = Math.max(1, Math.round(Math.max(w, h) / 320)), eps = 1e-2;
+  const box = a => {   // promedio en una ventana (2r+1)² con imagen integral
+    const S = new Float64Array((w + 1) * (h + 1)), o = new Float32Array(N);
+    for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += a[y * w + x]; S[(y + 1) * (w + 1) + x + 1] = S[y * (w + 1) + x + 1] + row; } }
+    for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1); for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1); o[y * w + x] = (S[y1 * (w + 1) + x1] - S[y0 * (w + 1) + x1] - S[y1 * (w + 1) + x0] + S[y0 * (w + 1) + x0]) / ((y1 - y0) * (x1 - x0)); } }
+    return o;
+  };
+  const mI = box(I), mP = box(prob), II = new Float32Array(N), IP = new Float32Array(N);
+  for (let i = 0; i < N; i++) { II[i] = I[i] * I[i]; IP[i] = I[i] * prob[i]; }
+  const mII = box(II), mIP = box(IP), A = new Float32Array(N), B = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const v = mII[i] - mI[i] * mI[i], cv = mIP[i] - mI[i] * mP[i]; A[i] = cv / (v + eps); B[i] = mP[i] - A[i] * mI[i]; }
+  const mA = box(A), mB = box(B), out = new Uint8ClampedArray(N);
+  for (let i = 0; i < N; i++) { const q = mA[i] * I[i] + mB[i], t = Math.min(1, Math.max(0, (q - 0.38) / 0.24)); out[i] = Math.round(t * t * (3 - 2 * t) * 255); }
+  return out;
 }

@@ -178,6 +178,18 @@ select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px
 .gifcmp figcaption{font-size:14px;color:#3a3a3a;margin-top:4px}
 
 /* recortar zona */
+#selbox{margin-top:14px;background:var(--card);border-radius:14px;padding:16px}
+#selbox h3{margin:0 0 4px;font-size:18px}
+.selbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between;margin:12px 0}
+.selbar .chips{margin:0}
+.selbar .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.selbrush{display:flex;align-items:center;gap:8px}
+.selbrush select{width:auto}
+.selframe{display:flex;justify-content:space-between;align-items:baseline}
+#selT{width:100%}
+#selStage{position:relative;margin-top:10px;background:repeating-conic-gradient(#e3e3e3 0 25%,#fff 0 50%) 0 0/16px 16px;border-radius:10px;overflow:hidden;touch-action:none}
+#selCv{display:block;width:100%;height:auto;cursor:crosshair;touch-action:none}
+#selStatus{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;background:rgba(0,0,0,.72);color:#fff;padding:8px 14px;border-radius:999px;font-size:14px;pointer-events:none;white-space:nowrap}
 #cropbox{margin-top:14px;background:var(--card);border-radius:14px;padding:16px}
 .crophead{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
 .crophead h3{margin:0;font-size:18px}
@@ -295,6 +307,17 @@ footer p{margin:6px 0}
 <div id="cropStage"><canvas id="cropCv" width="640" height="360"></canvas><div id="cropRect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
 <p class="note" data-t="cropHelp">Arrastra el recuadro para moverlo, o sus esquinas para cambiar el tamaño. Lo que queda afuera se quita. También puedes dibujar uno nuevo.</p>
 <div class="trimfoot"><button class="link" id="cropAuto" data-t="cropAuto">Quitar bordes negros automáticamente</button><button class="link" id="cropReset" data-t="cropReset">Sin recorte</button></div>
+</div>
+</div>
+<div id="selbox" class="hidden">
+<div class="crophead"><div><h3 data-t="selTitle">Elegir a mano qué se queda (opcional)</h3><p class="note" style="margin:0" id="selSum"></p></div><button class="mini" id="selToggle" aria-expanded="false" aria-controls="selBody"></button></div>
+<div id="selBody" class="hidden">
+<div class="selbar"><div class="chips" id="selTools" role="group"><button class="chip" data-tool="1"><span class="dot" style="background:#28c86e"></span><span data-t="selKeep">Se queda</span></button><button class="chip" data-tool="0"><span class="dot" style="background:#e63c3c"></span><span data-t="selRemove">Se quita</span></button></div>
+<label class="selbrush"><span data-t="selBrushL">Pincel</span> <select id="selBrush"><option value="0.012" data-t="selThin">Fino</option><option value="0.025" selected data-t="selNormal">Normal</option><option value="0.05" data-t="selThick">Grueso</option></select></label></div>
+<div id="selFrameRow" class="hidden"><div class="selframe"><label class="lbl" for="selT" data-t="selFrameL">Cuadro</label><span id="selTLbl"></span></div><input type="range" id="selT"><p class="note" id="selKeysNote" style="margin:4px 0 0"></p></div>
+<div id="selStage"><canvas id="selCv" width="640" height="360"></canvas><p id="selStatus" class="hidden"></p></div>
+<p class="note" data-t="selHelp">Toca o pinta sobre lo que quieres conservar (verde) o quitar (rojo): la app encuentra la pieza entera. En GIFs y videos, marca un cuadro y la app lo sigue en los demás; si se equivoca en alguno, ve a ese cuadro y corrígelo.</p>
+<div class="trimfoot"><button class="link" id="selUndo" data-t="selUndo">Deshacer</button><button class="link" id="selClear" data-t="selClear">Descartar todo</button></div>
 </div>
 </div>
 <p id="readerr" class="warn hidden"></p>
@@ -429,6 +452,8 @@ footer p{margin:6px 0}
 <p class="note" data-t="stkHelp">Cada sticker sale como WhatsApp lo pide: WebP de 512×512 con fondo transparente, hasta 100 KB (fijos) o 500 KB y 10 s (animados). Si se pasa del peso, se baja la calidad o los cuadros por segundo solo lo necesario.</p>
 </div>
 <p class="note hidden" id="aiNote"></p>
+<div id="aiModeBox" class="hidden" style="max-width:360px;margin-top:8px"><label class="lbl" for="aiMode" data-t="aiModeL">Velocidad de la IA</label>
+<select id="aiMode"><option value="auto" data-t="aiModeAuto">Automática (según tu equipo)</option><option value="fast" data-t="aiModeFast">Rápida (tarjeta gráfica)</option><option value="safe" data-t="aiModeSafe">Segura (procesador, más lenta)</option></select></div>
 <p class="note hidden" id="audioNote" data-t="audioNote">Se guarda el audio en M4A (AAC), que se abre en cualquier celular, PC o editor. Si el audio ya es AAC, se copia tal cual, sin perder calidad.</p>
 <p class="note hidden" id="applyAll" data-t="applyAll">Estas opciones se aplican a todos los archivos del mismo tipo en la lista.</p>
 <div class="plan">
@@ -519,7 +544,7 @@ footer p{margin:6px 0}
 </section>
 </main>
 <footer class="wrap">
-<p><span data-t="version">Versión</span> <span id="ver">4.1.0</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
+<p><span data-t="version">Versión</span> <span id="ver">4.2.0</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
 <p><span data-t="credits">Hecho con</span> <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0) <span data-t="and">y</span> <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT), <a href="https://github.com/hoppergee/heic-to" target="_blank" rel="noopener">heic-to</a> / <a href="https://github.com/strukturag/libheif" target="_blank" rel="noopener">libheif</a> (LGPL-3.0), <a href="https://github.com/photopea/UTIF.js" target="_blank" rel="noopener">UTIF.js</a> (MIT), LAME (LGPL). <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> (MIT), <span data-t="models">modelos</span> <a href="https://github.com/xuebinqin/DIS" target="_blank" rel="noopener">IS-Net</a> (Apache-2.0, <span data-t="exportBy">exportado por</span> <a href="https://huggingface.co/imgly/isnet-general-onnx" target="_blank" rel="noopener">IMG.LY</a>), <a href="https://github.com/SkyTNT/anime-segmentation" target="_blank" rel="noopener">IS-Net anime</a> (Apache-2.0) <span data-t="and">y</span> <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN</a> (BSD-3). <span data-t="fonts">Letras Inter y Space Grotesk (OFL).</span> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
 </footer>
 

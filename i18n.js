@@ -456,6 +456,26 @@ Object.assign(S.en, {
   stkHowIos: 'On iPhone: download the pack and open it with the free <b>Sticker Maker</b> app (App Store); it adds it to WhatsApp.',
   stkHowChat: 'To send just one without making a pack: tap “Share” on that sticker and choose WhatsApp.'
 });
+Object.assign(S.es, {
+  selTitle: 'Elegir a mano qué se queda (opcional)', selSumOff: 'Toca o pinta lo que quieres conservar o quitar, y la app encuentra la pieza entera.', selSumOn: 'Se usará lo que marcaste.', selSumMulti: 'Marcaste {n} cuadro(s); los demás siguen lo marcado.',
+  selOpen: 'Elegir', selEdit: 'Cambiar', selKeep: 'Se queda', selRemove: 'Se quita', selBrushL: 'Pincel', selThin: 'Fino', selNormal: 'Normal', selThick: 'Grueso', selFrameL: 'Cuadro', selFrameN: '{i} de {n}',
+  selKeysNone: 'Marca este cuadro (o el que mejor se vea) y la app seguirá al personaje en los demás.', selKeyHere: 'Este cuadro tiene tus marcas.', selKeyFollow: 'Vista previa: así sigue lo que marcaste en el cuadro {f}. Si está mal, corrígelo aquí.',
+  selHelp: 'Toca o pinta sobre lo que quieres conservar (verde) o quitar (rojo): la app encuentra la pieza entera. En GIFs y videos, marca un cuadro y la app lo sigue en los demás; si se equivoca en alguno, ve a ese cuadro y corrígelo.',
+  selUndo: 'Deshacer', selClear: 'Descartar todo', selLoading: 'Cargando…', selDl: 'Descargando el modelo de selección… {p} %', selPreparing: 'Preparando la imagen…', selWorking: 'Buscando la pieza…', selFailed: 'No se pudo preparar la imagen.',
+  selFrame: 'Separando cuadro {i} de {n}…', selUsed: 'Se usará lo que elegiste a mano.', bgNoteSel: 'Fondo quitado con lo que elegiste a mano, {w}×{h}. Tardó {d}.',
+  aiModeL: 'Velocidad de la IA', aiModeAuto: 'Automática (según tu equipo)', aiModeFast: 'Rápida (tarjeta gráfica)', aiModeSafe: 'Segura (procesador, más lenta)',
+  aiNoteFastPhone: 'Tu celular es potente: se usa la tarjeta gráfica. Si se traba, elige «Segura».', aiModeReload: 'El cambio se aplica al volver a abrir la página.'
+});
+Object.assign(S.en, {
+  selTitle: 'Choose by hand what stays (optional)', selSumOff: 'Tap or paint what you want to keep or remove, and the app finds the whole piece.', selSumOn: 'Your marks will be used.', selSumMulti: 'You marked {n} frame(s); the others follow your marks.',
+  selOpen: 'Choose', selEdit: 'Change', selKeep: 'Keep', selRemove: 'Remove', selBrushL: 'Brush', selThin: 'Thin', selNormal: 'Normal', selThick: 'Thick', selFrameL: 'Frame', selFrameN: '{i} of {n}',
+  selKeysNone: 'Mark this frame (or the clearest one) and the app will follow the character in the rest.', selKeyHere: 'This frame has your marks.', selKeyFollow: 'Preview: this is how it follows what you marked on frame {f}. If it’s wrong, fix it here.',
+  selHelp: 'Tap or paint over what you want to keep (green) or remove (red): the app finds the whole piece. In GIFs and videos, mark one frame and the app follows it in the rest; if it gets one wrong, go to that frame and fix it.',
+  selUndo: 'Undo', selClear: 'Discard all', selLoading: 'Loading…', selDl: 'Downloading the selection model… {p} %', selPreparing: 'Preparing the image…', selWorking: 'Finding the piece…', selFailed: 'Couldn’t prepare the image.',
+  selFrame: 'Separating frame {i} of {n}…', selUsed: 'What you chose by hand will be used.', bgNoteSel: 'Background removed using your selection, {w}×{h}. Took {d}.',
+  aiModeL: 'AI speed', aiModeAuto: 'Automatic (based on your device)', aiModeFast: 'Fast (graphics card)', aiModeSafe: 'Safe (processor, slower)',
+  aiNoteFastPhone: 'Your phone is powerful: the graphics card is used. If it freezes, choose “Safe”.', aiModeReload: 'The change applies when you reopen the page.'
+});
 const pick = () => { try { const s = localStorage.getItem('compresor.lang'); if (s === 'es' || s === 'en') return s; } catch (e) {} return /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en'; };
 window.LANG = pick();
 window.T = (k, v) => { let s = (S[window.LANG] && S[window.LANG][k]) ?? S.es[k] ?? k; if (v) for (const x in v) s = s.split('{' + x + '}').join(v[x]); return s; };

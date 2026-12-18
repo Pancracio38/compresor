@@ -4,6 +4,11 @@ import * as ort from './ort/ort.webgpu.min.mjs';
 
 ort.env.wasm.wasmPaths = new URL('./ort/', import.meta.url).href;
 ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+// En celulares la IA corre en el procesador y en segundo plano (un "worker"): con la tarjeta gráfica,
+// un celular sencillo (p. ej. Moto G52) se congela entero, porque la pantalla también la necesita.
+const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export const cpuOnly = mobile || /[?&]cpu=1/.test(self.location.search);
+if (cpuOnly) ort.env.wasm.proxy = true;
 
 const MODELS = {
   bg: { url: new URL('./modelos/isnet-general.onnx', import.meta.url).href, size: 88152708, cache: true },
@@ -14,6 +19,7 @@ const sessions = {};
 let gpuOk = null;
 async function hasGPU() {
   if (gpuOk !== null) return gpuOk;
+  if (cpuOnly) return (gpuOk = false);
   try { gpuOk = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) { gpuOk = false; }
   return gpuOk;
 }
@@ -68,7 +74,6 @@ async function run(name, feeds) {
     return S.ses.run(feeds);
   }
 }
-const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 export const backend = async () => (await hasGPU()) ? 'webgpu' : 'wasm';
 
 const canvas = (w, h) => { const c = new OffscreenCanvas(w, h); return [c, c.getContext('2d', { willReadFrequently: true })]; };
@@ -115,7 +120,7 @@ export function applyMask(src, w, h, alpha, bg) {
 // ---- Mejorar la calidad: Real-ESRGAN ×4 por bloques (OS = 2 reduce cada bloque a la mitad) ----
 export async function upscale(src, w, h, onProg, isCancelled, OS = 4, alpha = false) {
   const s = (await session('up')).ses;
-  const T = mobile ? 96 : 192, PAD = 12, SC = 4;
+  const T = cpuOnly ? 64 : 192, PAD = 10, SC = 4;
   const [ic, icx] = canvas(w, h); icx.drawImage(src, 0, 0, w, h);
   const img = icx.getImageData(0, 0, w, h).data;
   const [oc, ocx] = canvas(w * OS, h * OS);
@@ -128,7 +133,9 @@ export async function upscale(src, w, h, onProg, isCancelled, OS = 4, alpha = fa
     const ax = Math.max(0, x0 - PAD), ay = Math.max(0, y0 - PAD), bx = Math.min(w, x1 + PAD), by = Math.min(h, y1 + PAD);
     const tw = bx - ax, th = by - ay, N = tw * th, data = new Float32Array(3 * N);
     for (let yy = 0; yy < th; yy++) for (let xx = 0; xx < tw; xx++) { const q = ((ay + yy) * w + ax + xx) * 4, i = yy * tw + xx; data[i] = img[q] / 255; data[N + i] = img[q + 1] / 255; data[2 * N + i] = img[q + 2] / 255; }
+    const t0 = performance.now();
     const out = await run('up', { [s.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, th, tw]) });
+    const dt = performance.now() - t0;
     const o = out[s.outputNames[0]].data, OW = tw * SC, OH = th * SC, ON = OW * OH;
     // solo se copia la parte central del bloque (sin el borde de solapamiento)
     const cx0 = (x0 - ax) * SC, cy0 = (y0 - ay) * SC, cw = (x1 - x0) * SC, ch = (y1 - y0) * SC;
@@ -140,8 +147,9 @@ export async function upscale(src, w, h, onProg, isCancelled, OS = 4, alpha = fa
     if (OS === SC) ocx.putImageData(part, x0 * SC, y0 * SC);
     else { const [tc, tcx] = canvas(cw, ch); tcx.putImageData(part, 0, 0); ocx.drawImage(tc, x0 * OS, y0 * OS, (x1 - x0) * OS, (y1 - y0) * OS); }
     onProg && onProg(++k / tiles.length);
-    // en el celular se deja respirar a la tarjeta gráfica entre bloques (la pantalla también la usa)
-    if (mobile) await new Promise(r => setTimeout(r, 4));
+    // en el celular se descansa después de cada bloque, en proporción a lo que tardó: un celular lento
+    // descansa más. Así el procesador no va al 100 % todo el rato, el celular no se calienta y sigue respondiendo.
+    if (cpuOnly) await new Promise(r => setTimeout(r, Math.min(800, dt * 0.4)));
   }
   // se conserva la transparencia original, si la había (sin copiar la imagen grande a la memoria)
   if (alpha) { ocx.globalCompositeOperation = 'destination-in'; ocx.imageSmoothingQuality = 'high'; ocx.drawImage(src, 0, 0, w * OS, h * OS); ocx.globalCompositeOperation = 'source-over'; }

@@ -1793,10 +1793,11 @@ function cropCanvas(src, X) {
 // Límites para la IA: en un celular la memoria alcanza para mucho menos que en una PC
 // (una foto de 50 MP ocupa 200 MB por copia; con 3 o 4 copias, un celular de 4 GB se queda sin memoria y se cuelga)
 const MEM = navigator.deviceMemory || (phone ? 4 : 8);
-const UP_MAX = phone ? { side: 4096, px: MEM >= 8 ? 16e6 : MEM >= 6 ? 12e6 : 8e6 } : { side: 8192, px: 40e6 };
+// en el celular la IA usa el procesador (más lento, con descansos): se procesa como máximo ~1 megapíxel de la original
+const UP_MAX = phone ? { side: 4096, px: 16e6, inPx: MEM >= 8 ? 1.5e6 : 1e6 } : { side: 8192, px: 40e6, inPx: Infinity };
 const BG_MAX = phone ? (MEM >= 6 ? 16e6 : 12e6) : 60e6;
 // Medidas de entrada para que el resultado de "Mejorar calidad" no pase del límite
-function upIn(w, h, sc) { const k = Math.min(1, UP_MAX.side / (Math.max(w, h) * sc), Math.sqrt(UP_MAX.px / (w * h * sc * sc))); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), k }; }
+function upIn(w, h, sc) { const k = Math.min(1, UP_MAX.side / (Math.max(w, h) * sc), Math.sqrt(UP_MAX.px / (w * h * sc * sc)), Math.sqrt(UP_MAX.inPx / (w * h))); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), k }; }
 function shrink(src, W2, H2) { const c2 = new OffscreenCanvas(W2, H2), cx2 = c2.getContext('2d'); cx2.imageSmoothingQuality = 'high'; cx2.drawImage(src, 0, 0, W2, H2); return c2; }
 async function runImg(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
@@ -1896,7 +1897,7 @@ async function aiNote(job) {
   el.classList.toggle('hidden', !on);
   if (!on) return;
   const g = ++aiGen, model = job === 'up' ? 'up' : $('bgModel').value;
-  gpuP = gpuP || (async () => { try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) { return false; } })();
+  gpuP = gpuP || (async () => { try { if ((await loadAI()).cpuOnly) return false; return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch (e) { return false; } })();
   let cached = false; try { cached = await (await loadAI()).isModelCached(model); } catch (e) {}
   const gpu = await gpuP;
   if (g !== aiGen) return;

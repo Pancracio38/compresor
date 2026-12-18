@@ -13,7 +13,7 @@ const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (/Maci
 const MODE_KEY = 'compresor.iaModo';
 export const getMode = () => { try { const v = JSON.parse(localStorage.getItem(MODE_KEY)); return v === 'fast' || v === 'safe' ? v : 'auto'; } catch (e) { return 'auto'; } };
 export const setMode = v => { try { localStorage.setItem(MODE_KEY, JSON.stringify(v)); } catch (e) {} };
-let tierP = null;
+let tierP = null, ortStarted = false;
 export function tier() {
   return tierP || (tierP = (async () => {
     const mode = /[?&]cpu=1/.test(self.location.search) ? 'safe' : getMode();
@@ -26,7 +26,8 @@ export function tier() {
     const strong = !mobile || (mem >= 8 && cores >= 8 && !!adapter && !weakGpu);
     const fast = mode === 'fast' ? true : mode === 'safe' ? false : strong;
     const gpu = fast && !!adapter;
-    ort.env.wasm.proxy = mobile && !gpu;   // en segundo plano: la página no se traba
+    // en segundo plano: la página no se traba. No se puede cambiar una vez que ONNX arrancó.
+    if (!ortStarted) ort.env.wasm.proxy = mobile && !gpu;
     return { fast, gpu, mobile, strong, mode, desc };
   })());
 }
@@ -67,6 +68,10 @@ export async function isModelCached(name) {
   try { const c = await caches.open('compresor-modelos'); return !!(await c.match(m.url)); } catch (e) { return false; }
 }
 
+// Los modelos se preparan de a uno: en celulares ONNX corre en segundo plano y, si se piden dos a la vez
+// mientras ese motor arranca, falla con "worker not ready".
+let createQ = Promise.resolve();
+const create = (bytes, opts) => { const p = createQ.then(async () => { await tier(); ortStarted = true; return ort.InferenceSession.create(bytes, opts); }); createQ = p.catch(() => {}); return p; };
 async function session(name, onProg) {
   if (sessions[name]) return sessions[name];
   sessions[name] = (async () => {
@@ -74,8 +79,8 @@ async function session(name, onProg) {
     const cpuOnlyModel = MODELS[name].cpu || new RegExp('[?&]cpumodel=' + name + '\\b').test(self.location.search);
     const gpu = !cpuOnlyModel && await hasGPU(), eps = gpu ? ['webgpu', 'wasm'] : ['wasm'];
     let ses;
-    try { ses = await ort.InferenceSession.create(bytes, { executionProviders: eps, graphOptimizationLevel: 'all' }); }
-    catch (e) { if (!gpu) throw e; gpuOk = false; ses = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }); }
+    try { ses = await create(bytes, { executionProviders: eps, graphOptimizationLevel: 'all' }); }
+    catch (e) { if (!gpu) throw e; gpuOk = false; ses = await create(bytes, { executionProviders: ['wasm'] }); }
     return { ses, bytes, gpu: gpu && gpuOk };
   })();
   sessions[name].catch(() => { delete sessions[name]; });
@@ -93,12 +98,12 @@ async function run(name, feeds) {
     for (const k of Object.keys(sessions)) if (k !== name) delete sessions[k];
     S.gpu = false;
     try { S.ses.release(); } catch (x) {}
-    S.ses = await ort.InferenceSession.create(S.bytes, { executionProviders: ['wasm'] });
+    S.ses = await create(S.bytes, { executionProviders: ['wasm'] });
     return S.ses.run(feeds);
   }
 }
 // el modo elegido a mano se aplica si todavía no se cargó ningún modelo (si no, al recargar la página)
-export function resetTier() { if (Object.keys(sessions).length) return false; tierP = null; gpuOk = null; return true; }
+export function resetTier() { if (Object.keys(sessions).length || ortStarted) return false; tierP = null; gpuOk = null; return true; }
 export const backend = async () => (await hasGPU()) ? 'webgpu' : 'wasm';
 
 const canvas = (w, h) => { const c = new OffscreenCanvas(w, h); return [c, c.getContext('2d', { willReadFrequently: true })]; };
@@ -198,7 +203,9 @@ export async function samEmbed(src, w, h) {
   const px = cx.getImageData(0, 0, W, H).data, data = new Float32Array(W * H * 3);
   for (let i = 0, p = 0; p < px.length; p += 4) { data[i++] = px[p]; data[i++] = px[p + 1]; data[i++] = px[p + 2]; }
   const out = await run('samEnc', { [s.inputNames[0]]: new ort.Tensor('float32', data, [H, W, 3]) });
-  return { emb: out[s.outputNames[0]], k, w, h };
+  const e = out[s.outputNames[0]];
+  // se guarda una copia: en segundo plano (celulares) ONNX se queda con los datos que recibe
+  return { emb: { data: new Float32Array(e.data), dims: e.dims.slice() }, k, w, h };
 }
 // pts: [{x, y, l}] en píxeles de la imagen (l = 1 se queda, 0 se quita). prev: máscara anterior (para seguir
 // a un personaje de un cuadro al siguiente). Devuelve la probabilidad (0–1) del tamaño w×h y la máscara chica.
@@ -208,17 +215,17 @@ export async function samMask(E, pts, prev) {
   pts.forEach((p, i) => { co[i * 2] = p.x * E.k; co[i * 2 + 1] = p.y * E.k; lb[i] = p.l ? 1 : 0; });
   lb[n - 1] = -1;   // punto de relleno (como en el ejemplo oficial)
   const feeds = {
-    image_embeddings: E.emb,
+    image_embeddings: new ort.Tensor('float32', E.emb.data.slice(), E.emb.dims),
     point_coords: new ort.Tensor('float32', co, [1, n, 2]),
     point_labels: new ort.Tensor('float32', lb, [1, n]),
-    mask_input: prev ? prev : new ort.Tensor('float32', new Float32Array(256 * 256), [1, 1, 256, 256]),
+    mask_input: prev ? new ort.Tensor('float32', prev.data.slice(), prev.dims) : new ort.Tensor('float32', new Float32Array(256 * 256), [1, 1, 256, 256]),
     has_mask_input: new ort.Tensor('float32', new Float32Array([prev ? 1 : 0]), [1]),
     orig_im_size: new ort.Tensor('float32', new Float32Array([E.h, E.w]), [2])
   };
   const out = await run('samDec', feeds);
   const m = out.masks.data, prob = new Float32Array(E.w * E.h);
   for (let i = 0; i < prob.length; i++) prob[i] = 1 / (1 + Math.exp(-m[i]));
-  return { prob, low: out.low_res_masks };
+  return { prob, low: { data: new Float32Array(out.low_res_masks.data), dims: out.low_res_masks.dims.slice() } };
 }
 // Bordes finos: "filtro guiado" (la máscara sigue los bordes reales de la imagen en vez de quedar redondeada)
 export function refineMask(src, w, h, prob) {

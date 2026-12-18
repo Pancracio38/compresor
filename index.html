@@ -214,6 +214,22 @@ select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px
 #stkPack{margin-top:18px;background:var(--card);border-radius:14px;padding:16px}
 #stkPack h3{margin:0 0 4px;font-size:18px}
 #stkPack input{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px;margin:12px 0 0}
+.slot{position:relative;aspect-ratio:1;border-radius:14px;border:2px dashed var(--line);background:transparent;cursor:pointer;padding:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--mute);font:inherit;font-size:13px}
+.slot .plus{font-size:28px;line-height:1;color:var(--mute)}
+.slot.next{border-color:var(--accent);color:var(--accent)}
+.slot.next .plus{color:var(--accent)}
+.slot.full{border-style:solid;background:repeating-conic-gradient(#e3e3e3 0 25%,#fff 0 50%) 0 0/14px 14px}
+.slot.full img{width:100%;height:100%;object-fit:contain;display:block}
+.slot.cur{border:3px solid var(--accent);box-shadow:0 0 0 3px rgba(29,122,76,.18)}
+.slot .tag{position:absolute;left:4px;right:4px;bottom:4px;background:rgba(0,0,0,.66);color:#fff;border-radius:8px;font-size:11px;padding:2px 4px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot .num{position:absolute;top:4px;left:6px;font-size:12px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.85);border-radius:8px;padding:0 5px}
+.slot:disabled{cursor:default;opacity:.6}
+.gorow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.gorow .go{flex:1 1 220px}
+.selfoot{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-top:12px}
+.selfoot span{display:flex;gap:10px}
+.go.small{width:auto;padding:10px 26px;font-size:16px;margin:0}
 .stkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin:12px 0}
 .stk{aspect-ratio:1;padding:4px;border-radius:12px;border:2px solid transparent;background:repeating-conic-gradient(#e3e3e3 0 25%,#fff 0 50%) 0 0/14px 14px;cursor:pointer}
 .stk img{width:100%;height:100%;object-fit:contain;display:block}
@@ -279,6 +295,11 @@ footer p{margin:6px 0}
 <section class="step hidden" id="fileSec">
 <h2><span class="n">2</span><span data-t="s1">Elige tus archivos</span></h2>
 <input type="file" id="file" multiple accept="video/*,image/*,audio/*" class="hidden">
+<div id="slotbox" class="hidden">
+<h3 id="slotTitle"></h3>
+<p class="note" id="slotNote" style="margin:0"></p>
+<div class="slots" id="slots"></div>
+</div>
 <label id="drop" for="file" tabindex="0">
 <strong data-t="dropMain">Haz clic aquí o arrastra los archivos</strong>
 <span id="dropSub"></span>
@@ -317,7 +338,7 @@ footer p{margin:6px 0}
 <div id="selFrameRow" class="hidden"><div class="selframe"><label class="lbl" for="selT" data-t="selFrameL">Cuadro</label><span id="selTLbl"></span></div><input type="range" id="selT"><p class="note" id="selKeysNote" style="margin:4px 0 0"></p></div>
 <div id="selStage"><canvas id="selCv" width="640" height="360"></canvas><p id="selStatus" class="hidden"></p></div>
 <p class="note" data-t="selHelp">Toca o pinta sobre lo que quieres conservar (verde) o quitar (rojo): la app encuentra la pieza entera. En GIFs y videos, marca un cuadro y la app lo sigue en los demás; si se equivoca en alguno, ve a ese cuadro y corrígelo.</p>
-<div class="trimfoot"><button class="link" id="selUndo" data-t="selUndo">Deshacer</button><button class="link" id="selClear" data-t="selClear">Descartar todo</button></div>
+<div class="selfoot"><button class="link" id="selUndo" data-t="selUndo">Deshacer</button><span><button class="ghost" id="selClear" data-t="selDiscard">Descartar</button><button class="go small" id="selDone" data-t="cropDone">Listo</button></span></div>
 </div>
 </div>
 <p id="readerr" class="warn hidden"></p>
@@ -466,7 +487,7 @@ footer p{margin:6px 0}
 <section class="step hidden" id="goSec">
 <h2><span class="n">4</span><span data-t="s3">Listo</span></h2>
 <div id="ready">
-<button class="go" id="go" disabled>Comprimir</button>
+<div class="gorow"><button class="go" id="go" disabled>Comprimir</button><button class="ghost hidden" id="stkDiscard" data-t="stkDiscard">Descartar este sticker</button></div>
 <p class="note" id="readyNote"></p>
 <label class="check" id="notifyBox"><input type="checkbox" id="notify"><span data-t="notifyL">Avisarme cuando termine, aunque esté en otra pestaña</span></label>
 <p class="note" id="notifyNote"></p>
@@ -544,7 +565,7 @@ footer p{margin:6px 0}
 </section>
 </main>
 <footer class="wrap">
-<p><span data-t="version">Versión</span> <span id="ver">4.2.0</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
+<p><span data-t="version">Versión</span> <span id="ver">4.2.1</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
 <p><span data-t="credits">Hecho con</span> <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0) <span data-t="and">y</span> <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT), <a href="https://github.com/hoppergee/heic-to" target="_blank" rel="noopener">heic-to</a> / <a href="https://github.com/strukturag/libheif" target="_blank" rel="noopener">libheif</a> (LGPL-3.0), <a href="https://github.com/photopea/UTIF.js" target="_blank" rel="noopener">UTIF.js</a> (MIT), LAME (LGPL). <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> (MIT), <span data-t="models">modelos</span> <a href="https://github.com/xuebinqin/DIS" target="_blank" rel="noopener">IS-Net</a> (Apache-2.0, <span data-t="exportBy">exportado por</span> <a href="https://huggingface.co/imgly/isnet-general-onnx" target="_blank" rel="noopener">IMG.LY</a>), <a href="https://github.com/SkyTNT/anime-segmentation" target="_blank" rel="noopener">IS-Net anime</a> (Apache-2.0) <span data-t="and">y</span> <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN</a> (BSD-3). <span data-t="fonts">Letras Inter y Space Grotesk (OFL).</span> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
 </footer>
 

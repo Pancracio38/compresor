@@ -232,9 +232,10 @@ function addFiles(list) {
   if (busy) return;
   const added = list.map(f => ({ id: ++uid, file: f, kind: null, info: null, trim: null, crop: null, st: 'read', est: null, out: null, err: '', thumb: '' }));
   items.push(...added);
-  if (!sel || !items.includes(sel)) sel = added[0];
+  if (!sel || !items.includes(sel) || goal === 'sticker') sel = added[0];
   else if (added.length === items.length) sel = added[0];
   render();
+  if (goal === 'sticker') requestAnimationFrame(() => $('step2').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   (async () => { for (const it of added) await openItem(it); })();
 }
 
@@ -418,6 +419,7 @@ function render() {
   if (goal && sel && sel.kind && !jobOf(sel)) { const f = items.find(x => jobOf(x)); if (f && f !== sel) { sel = f; setTimeout(() => { drawTrimFrames(); drawCropFrame(); refreshEstimate(); }); } }
   renderQueue();
   renderGoals();
+  renderSlots();
   const it = sel, has = !!items.length, kind = it && it.kind ? it.kind : 'video', job = jobOf(it), isV = kind === 'video';
   const edit = goal === 'edit';
   pressGroup('vmode', 'm', opt.vmode); pressGroup('quals', 'q', opt.qual);
@@ -472,6 +474,20 @@ function render() {
   const mergeN = merge ? items.filter(x => x.kind === 'video' && readyX(x)).length : 0;
   const pdfN = pdfOn() ? items.filter(x => x.kind === 'img' && readyX(x)).length : 0;
   $('go').disabled = busy || !todo;
+  if (goal === 'sticker') {
+    // modo paquete: se trabaja un sticker a la vez (el de la casilla elegida)
+    const can = !!sel && (readyX(sel) || sel.st === 'done');
+    $('go').disabled = busy || !can;
+    $('go').textContent = T(sel && sel.st === 'done' ? 'stkRedo' : 'stkSave');
+    $('stkDiscard').classList.toggle('hidden', !sel || busy);
+    $('stkDiscard').textContent = T(sel && sel.st === 'done' ? 'stkRemove' : 'stkDiscard');
+    $('ready').classList.toggle('hidden', busy || !sel);
+    $('step2').classList.toggle('hidden', !sel);
+    $('readyNote').textContent = sel ? T('stkSaveNote') : '';
+    saveSettings();
+    return;
+  }
+  $('stkDiscard').classList.add('hidden');
   const GO = { compress: edit ? 'goSave' : 'compress', gif: kind === 'gif' ? 'compress' : 'makeGif', gedit: 'goSave', audio: goal === 'convert' || kind === 'audio' ? 'goConv' : 'extractAudio', acomp: 'compress', frames: 'goFrames', bg: 'goBg', gifbg: 'goBg', up: 'goUp', img: 'goImg', iconv: 'goConv', vconv: 'goConv', gconv: 'goConv', iedit: 'goSave', stk: 'goStk' };
   $('go').textContent = !has || !job ? T(goal ? 'go_' + goal : 'compress') : mergeN > 1 && todo === mergeN ? T('mergeGo', { n: mergeN }) : pdfN > 1 && todo === pdfN ? T('pdfGo', { n: pdfN }) : todo > 1 ? T('processN', { n: todo }) : T(GO[job] || 'compress');
   $('readyNote').textContent = !n ? (has && goal ? T('noneForGoal', { g: T('g_' + goal) }) : '') : kind === 'gif' ? T('noteGif') : kind === 'img' ? T('noteImg') : kind === 'audio' ? T('noteImg') : job === 'vconv' ? '' : T('noteVideo');
@@ -1191,6 +1207,11 @@ function prog(it, p, el, spd) {
 
 async function run() {
   let todo = items.filter(readyX);
+  if (goal === 'sticker') {
+    if (!sel || busy || !(readyX(sel) || sel.st === 'done')) return;
+    if (sel.st === 'done') { if (sel.out && sel.out.url) URL.revokeObjectURL(sel.out.url); sel.out = null; sel.st = 'ready'; }
+    todo = [sel];
+  }
   if (!todo.length || busy) return;
   // varios archivos que dan un solo resultado: unir videos o juntar imágenes en un PDF
   const pdfMode = pdfOn();
@@ -1274,7 +1295,15 @@ async function run() {
       else if (lastOut.out.gif || lastOut.out.img) showGifCompare(lastOut);
     }
     notifyDone(T('notifyTitle'), $('sumTitle').textContent, secs);
-    if (goal === 'sticker' && stkDone().length) { $('sumText').textContent = T('stkDoneText') + (errs ? ' ' + T('someFailed', { n: errs }) : ''); requestAnimationFrame(() => $('stkPack').scrollIntoView({ behavior: 'smooth', block: 'start' })); }
+    if (goal === 'sticker' && stkDone().length) {
+      // listo: se cierra este sticker y se vuelve a las casillas para hacer el siguiente
+      const n = stkDone().length;
+      $('summary').classList.add('hidden'); closeCompare();
+      sel = null; selGen++; selView = null; $('selBody').classList.add('hidden');
+      render();
+      $('slotNote').textContent = T('stkSlotSaved', { n }) + ' ' + $('slotNote').textContent;
+      requestAnimationFrame(() => $('slotbox').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
   } else if (!cancelled && errs) {
     $('runerr').textContent = jobsN === 1 ? (todo[0] || mergeList[0]).err : T('allFailed');
     $('runerr').classList.remove('hidden');
@@ -2064,9 +2093,10 @@ function renderSel() {
   $('selSum').textContent = !keys.length ? T('selSumOff') : multi ? T('selSumMulti', { n: keys.length }) : T('selSumOn');
   $('selToggle').textContent = selOpen() ? T('cropDone') : T(keys.length ? 'selEdit' : 'selOpen');
   $('selToggle').setAttribute('aria-expanded', selOpen());
+  $('selToggle').classList.toggle('hidden', selOpen());
   pressGroup('selTools', 'tool', String(selTool));
   $('selFrameRow').classList.toggle('hidden', !multi);
-  ['selUndo', 'selClear'].forEach(id => $(id).disabled = busy || selBusy || !keys.length);
+  $('selUndo').disabled = busy || selBusy || !keys.length; $('selClear').disabled = busy;
   if (multi) {
     const R = selKeyRange(it), r = $('selT');
     r.min = R.min; r.max = R.max; r.step = R.step; r.disabled = busy;
@@ -2098,7 +2128,7 @@ async function selLoad() {
   } catch (e) { console.error(e); if (g === selGen) selStatus(T('selFailed')); }
   finally { if (g === selGen) { selBusy = false; renderSelBtns(); } }
 }
-function renderSelBtns() { const k = sel && selKeys(sel).length; ['selUndo', 'selClear'].forEach(id => $(id).disabled = busy || selBusy || !k); }
+function renderSelBtns() { const k = sel && selKeys(sel).length; $('selUndo').disabled = busy || selBusy || !k; }
 // recalcula la máscara del cuadro que se ve (si no tiene marcas, una vista previa de cómo lo sigue)
 async function selUpdate(g) {
   const v = selView; if (!v || !v.E) return;
@@ -2169,8 +2199,9 @@ async function selAfterChange() {
   const g = ++selGen; selBusy = true; renderSelBtns(); selStatus(T('selWorking'));
   if (selView) selView.near = null;
   if (sel) sel.est = null;
-  try { await selUpdate(g); } catch (e) { console.error(e); }
-  if (g === selGen) { selBusy = false; selStatus(''); }
+  let bad = false;
+  try { await selUpdate(g); } catch (e) { console.error(e); bad = true; }
+  if (g === selGen) { selBusy = false; selStatus(bad ? T('selFailed') : ''); if (bad) setTimeout(() => { if (g === selGen) selStatus(''); }, 4000); }
   render();
 }
 $('selTools').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { selTool = +b.dataset.tool; renderSel(); } });
@@ -2185,9 +2216,11 @@ $('selUndo').addEventListener('click', () => {
   if (selView && selView.key === key) selAfterChange(); else render();
 });
 $('selClear').addEventListener('click', () => {
-  const it = sel; if (!it || !it.sel) return;
-  it.sel = null; if (selView) { selView.alpha = null; selView.near = null; selDraw(); } render();
+  const it = sel; if (!it) return;
+  it.sel = null; if (selView) { selView.alpha = null; selView.near = null; selDraw(); }
+  $('selBody').classList.add('hidden'); selGen++; selView = null; selBusy = false; render();
 });
+$('selDone').addEventListener('click', () => { $('selBody').classList.add('hidden'); selGen++; selView = null; selBusy = false; render(); requestAnimationFrame(() => $('selbox').scrollIntoView({ behavior: 'smooth', block: 'nearest' })); });
 const keyOfGif = it => { const f = i => it.sel.marks[i] && it.sel.marks[i].length ? i : null; f.t = i => i; return f; };
 const keyOfVideo = (it, a, fps) => { const keys = selKeys(it), f = i => { const t = (a + i / fps) * 1000, k = keys.find(x => Math.abs(x - t) <= 500 / fps); return k === undefined ? null : k; }; f.t = i => (a + i / fps) * 1000; return f; };
 
@@ -2405,6 +2438,45 @@ async function stkShareFiles() {
   const p = await stkPack();
   return [new File([p.name], 'title.txt', { type: 'text/plain' }), new File([p.author], 'author.txt', { type: 'text/plain' }), new File([p.tray], 'tray.png', { type: 'image/png' }), ...p.files.map(f => new File([f.blob], f.name, { type: 'image/webp' }))];
 }
+// ---- casillas del paquete (objetivo Stickers) ----
+function renderSlots() {
+  const on = goal === 'sticker';
+  $('slotbox').classList.toggle('hidden', !on);
+  drop.classList.toggle('hidden', on);
+  if (on) $('fileinfo').classList.add('hidden');
+  if (!on) return;
+  const list = items.filter(x => x.st !== 'merged'), done = stkDone().length;
+  const total = Math.min(STK.max, Math.max(STK.min, list.length + 1));
+  const cells = [];
+  list.slice(0, STK.max).forEach((it, i) => {
+    const img = it.st === 'done' && it.out ? it.out.url : it.thumb;
+    const tag = it.st === 'done' ? (it === sel ? T('slotEditing') : '') : it.st === 'work' ? T('slotWorking') : it.st === 'error' ? T('slotError') : it.st === 'read' ? T('reading') : T(it === sel ? 'slotEditing' : 'slotPending');
+    cells.push(`<button class="slot full${it === sel ? ' cur' : ''}" data-id="${it.id}" ${busy ? 'disabled' : ''} aria-label="${esc(T('slotN', { i: i + 1 }) + ' · ' + it.file.name)}">${img ? `<img src="${esc(img)}" alt="">` : ''}<span class="num">${i + 1}</span>${tag ? `<span class="tag">${esc(tag)}</span>` : ''}</button>`);
+  });
+  for (let i = list.length; i < total; i++) {
+    const next = i === list.length;
+    cells.push(`<button class="slot${next ? ' next' : ''}" data-add="1" ${busy ? 'disabled' : ''}><span class="plus">+</span><span>${esc(next ? T('slotAdd') : T('slotN', { i: i + 1 }))}</span></button>`);
+  }
+  setHTML($('slots'), cells.join(''));
+  $('slotTitle').textContent = T('slotTitle');
+  $('slotNote').textContent = done < STK.min ? T('slotNeed', { n: done, m: STK.min, f: STK.min - done }) : T('slotEnough', { n: done });
+}
+$('slots').addEventListener('click', e => {
+  const b = e.target.closest('.slot'); if (!b || busy) return;
+  if (b.dataset.add) { $('file').multiple = false; $('file').click(); setTimeout(() => { $('file').multiple = true; }, 0); return; }
+  const it = items.find(x => x.id === +b.dataset.id); if (!it) return;
+  if (sel !== it) { sel = it; selGen++; selView = null; $('selBody').classList.add('hidden'); render(); drawTrimFrames(); drawCropFrame(); refreshEstimate(); }
+  requestAnimationFrame(() => $('step2').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+});
+$('stkDiscard').addEventListener('click', () => {
+  const it = sel; if (!it || busy) return;
+  items = items.filter(x => x !== it); disposeItem(it); sel = null;
+  selGen++; selView = null; $('selBody').classList.add('hidden');
+  closeCompare(); $('summary').classList.add('hidden'); $('runerr').classList.add('hidden');
+  render();
+  requestAnimationFrame(() => $('slotbox').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+});
+
 function renderPack() {
   const box = $('stkPack'), list = goal === 'sticker' ? stkDone() : [];
   box.classList.toggle('hidden', !list.length || busy);

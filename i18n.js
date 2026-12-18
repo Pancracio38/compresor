@@ -411,7 +411,7 @@ Object.assign(S.es, {
   stkDoneText: 'Abajo está tu paquete: elige el ícono, ponle nombre y añádelo a WhatsApp.',
   stkPackT: 'Tu paquete de stickers', stkKindAnim: 'animados', stkKindStill: 'fijos', stkPackHelp: 'Toca el que quieras usar como ícono del paquete.', stkCount: '{n} stickers {t}.', stkIconFor: 'Usar {n} como ícono',
   stkNameL: 'Nombre del paquete', stkAuthorL: 'Autor', stkNameDef: 'Mis stickers', stkAuthorDef: 'Compresor',
-  stkMin: 'WhatsApp pide al menos 3 stickers por paquete: agrega {n} más arriba y vuelve a tocar «Crear»: los que ya hiciste se mantienen.',
+  stkMin: 'WhatsApp pide al menos 3 stickers por paquete: toca «Agregar» en las casillas de arriba para hacer {n} más.',
   stkMax: 'Un paquete admite hasta 30 stickers: se usarán los primeros 30.',
   stkMixed: 'WhatsApp no deja mezclar fijos y animados en un paquete: los fijos se guardarán como animados (se ven igual).',
   stkAdd: 'Añadir a WhatsApp', stkZip: 'Descargar paquete (.wastickers)', stkNoShare: 'Este celular no deja compartir los stickers. Usa «Descargar paquete».',
@@ -445,7 +445,7 @@ Object.assign(S.en, {
   stkDoneText: 'Your pack is below: choose the icon, name it and add it to WhatsApp.',
   stkPackT: 'Your sticker pack', stkKindAnim: 'animated', stkKindStill: 'still', stkPackHelp: 'Tap the one you want as the pack icon.', stkCount: '{n} {t} stickers.', stkIconFor: 'Use {n} as the icon',
   stkNameL: 'Pack name', stkAuthorL: 'Author', stkNameDef: 'My stickers', stkAuthorDef: 'Compresor',
-  stkMin: 'WhatsApp needs at least 3 stickers per pack: add {n} more above and tap “Make” again: the ones you already made are kept.',
+  stkMin: 'WhatsApp needs at least 3 stickers per pack: tap “Add” in the boxes above to make {n} more.',
   stkMax: 'A pack holds up to 30 stickers: the first 30 will be used.',
   stkMixed: 'WhatsApp doesn’t allow still and animated stickers in one pack: the still ones will be saved as animated (they look the same).',
   stkAdd: 'Add to WhatsApp', stkZip: 'Download pack (.wastickers)', stkNoShare: 'This phone doesn’t allow sharing the stickers. Use “Download pack”.',
@@ -475,6 +475,18 @@ Object.assign(S.en, {
   selFrame: 'Separating frame {i} of {n}…', selUsed: 'What you chose by hand will be used.', bgNoteSel: 'Background removed using your selection, {w}×{h}. Took {d}.',
   aiModeL: 'AI speed', aiModeAuto: 'Automatic (based on your device)', aiModeFast: 'Fast (graphics card)', aiModeSafe: 'Safe (processor, slower)',
   aiNoteFastPhone: 'Your phone is powerful: the graphics card is used. If it freezes, choose “Safe”.', aiModeReload: 'The change applies when you reopen the page.'
+});
+Object.assign(S.es, {
+  slotTitle: 'Tu paquete de stickers', slotNeed: 'Tienes {n} de {m} como mínimo: te faltan {f}. Toca «Agregar», elige una imagen, GIF o video, ajusta las opciones y toca «Listo».', slotEnough: 'Tienes {n}: ya puedes añadir el paquete a WhatsApp (abajo) o seguir agregando, hasta 30.',
+  slotAdd: 'Agregar', slotN: 'Sticker {i}', slotEditing: 'Editando', slotWorking: 'Haciendo…', slotError: 'No se pudo', slotPending: 'Sin terminar', stkSlotSaved: '¡Sticker {n} guardado!',
+  stkSave: 'Listo: guardar este sticker', stkRedo: 'Volver a hacer este sticker', stkDiscard: 'Descartar este sticker', stkRemove: 'Quitar del paquete', stkSaveNote: 'Al tocar «Listo» se guarda en su casilla de arriba y puedes seguir con el siguiente.',
+  selDiscard: 'Descartar', selFailed: 'Algo falló. Toca otra vez o recarga la página.'
+});
+Object.assign(S.en, {
+  slotTitle: 'Your sticker pack', slotNeed: 'You have {n} of at least {m}: {f} to go. Tap “Add”, choose an image, GIF or video, adjust the options and tap “Done”.', slotEnough: 'You have {n}: you can add the pack to WhatsApp (below) or keep adding, up to 30.',
+  slotAdd: 'Add', slotN: 'Sticker {i}', slotEditing: 'Editing', slotWorking: 'Making…', slotError: 'Failed', slotPending: 'Unfinished', stkSlotSaved: 'Sticker {n} saved!',
+  stkSave: 'Done: save this sticker', stkRedo: 'Make this sticker again', stkDiscard: 'Discard this sticker', stkRemove: 'Remove from pack', stkSaveNote: 'Tapping “Done” saves it in its box above so you can go on with the next one.',
+  selDiscard: 'Discard', selFailed: 'Something went wrong. Tap again or reload the page.'
 });
 const pick = () => { try { const s = localStorage.getItem('compresor.lang'); if (s === 'es' || s === 'en') return s; } catch (e) {} return /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en'; };
 window.LANG = pick();

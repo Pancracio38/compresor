@@ -1090,7 +1090,7 @@ function plan() {
     const sc = +$('upScale').value, fill = $('bgFill').value;
     $('pLbl').textContent = T('resultLbl');
     if (job === 'bg') { $('pSize').textContent = `${X.w}×${X.h}`; $('pDet').textContent = T('planBg', { m: T($('bgModel').value === 'anime' ? 'bgAnime' : 'bgPhoto'), f: T(fill === 'none' ? 'planTransp' : 'planFilled') }); }
-    else { const k = Math.min(sc, 8192 / Math.max(X.w, X.h)); $('pSize').textContent = `${Math.round(X.w * k)}×${Math.round(X.h * k)}`; $('pDet').textContent = T('planUp', { w: X.w, h: X.h, s: sc }); if (k < sc) { w.textContent = T('upTooBig'); } }
+    else { const L = upIn(X.w, X.h, sc), ow = L.w * sc, oh = L.h * sc; $('pSize').textContent = `${ow}×${oh}`; $('pDet').textContent = T('planUp', { w: Math.round(X.w), h: Math.round(X.h), s: sc }); if (L.k < 1) { w.textContent = T(phone ? 'upTooBigPhone' : 'upTooBig', { w: ow, h: oh }); } }
     if (batch) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
     return;
   }
@@ -1790,10 +1790,19 @@ function cropCanvas(src, X) {
   c.getContext('2d').drawImage(src, r.x, r.y, r.w, r.h, 0, 0, X.w, X.h);
   return c;
 }
+// Límites para la IA: en un celular la memoria alcanza para mucho menos que en una PC
+// (una foto de 50 MP ocupa 200 MB por copia; con 3 o 4 copias, un celular de 4 GB se queda sin memoria y se cuelga)
+const MEM = navigator.deviceMemory || (phone ? 4 : 8);
+const UP_MAX = phone ? { side: 4096, px: MEM >= 8 ? 16e6 : MEM >= 6 ? 12e6 : 8e6 } : { side: 8192, px: 40e6 };
+const BG_MAX = phone ? (MEM >= 6 ? 16e6 : 12e6) : 60e6;
+// Medidas de entrada para que el resultado de "Mejorar calidad" no pase del límite
+function upIn(w, h, sc) { const k = Math.min(1, UP_MAX.side / (Math.max(w, h) * sc), Math.sqrt(UP_MAX.px / (w * h * sc * sc))); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), k }; }
+function shrink(src, W2, H2) { const c2 = new OffscreenCanvas(W2, H2), cx2 = c2.getContext('2d'); cx2.imageSmoothingQuality = 'high'; cx2.drawImage(src, 0, 0, W2, H2); return c2; }
 async function runImg(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
   const X = ctxOf(it), job = jobOf(it), base = baseName(it.file.name);
-  let src = cropCanvas(it.kind === 'gif' ? await gifFirstFrame(it) : it.info.bmp, X), w = X.w, h = X.h, blob, name, type, note;
+  // para la IA sin recorte se usa la imagen tal cual (una copia menos en memoria)
+  let src = (job === 'bg' || job === 'up') && it.kind === 'img' && !X.crop ? it.info.bmp : cropCanvas(it.kind === 'gif' ? await gifFirstFrame(it) : it.info.bmp, X), w = X.w, h = X.h, blob, name, type, note;
   if (job === 'iconv' || job === 'iedit') {
     phase(T('imgWorking'));
     const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind];
@@ -1812,6 +1821,7 @@ async function runImg(it, sink) {
     const ai = await loadAI();
     if (job === 'bg') {
       const m = $('bgModel').value, fill = fillColor();
+      if (w * h > BG_MAX) { const k = Math.sqrt(BG_MAX / (w * h)); w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
       phase(T('aiWorking'));
       const mask = await ai.bgMask(src, w, h, p => { phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('aiWorking')); prog(it, p * 0.8, el(), '—'); }, m);
       if (cancelled) throw new Error('cancelado');
@@ -1821,14 +1831,11 @@ async function runImg(it, sink) {
       name = base + T('sufNoBg') + '.' + EXT[type];
       note = T('bgNote', { m: T(m === 'anime' ? 'bgAnime' : 'bgPhoto'), w, h, d: t(el()) });
     } else {
-      const sc = +$('upScale').value, maxIn = Math.floor(8192 / sc);
+      const sc = +$('upScale').value, lim = upIn(w, h, sc);
       let pre = '';
-      if (Math.max(w, h) > maxIn) {
-        const k = maxIn / Math.max(w, h), W2 = Math.round(w * k), H2 = Math.round(h * k), c2 = new OffscreenCanvas(W2, H2), cx2 = c2.getContext('2d');
-        cx2.imageSmoothingQuality = 'high'; cx2.drawImage(src, 0, 0, W2, H2); src = c2; w = W2; h = H2; pre = ' ' + T('upReduced', { w, h });
-      }
+      if (lim.k < 1) { src = shrink(src, lim.w, lim.h); w = lim.w; h = lim.h; pre = ' ' + T('upReduced', { w, h }); }
       phase(T('aiUpscaling'));
-      const outC = await ai.upscale(src, w, h, p => prog(it, p, el(), '—'), () => cancelled, sc);
+      const outC = await ai.upscale(src, w, h, p => prog(it, p, el(), '—'), () => cancelled, sc, it.info.alpha);
       type = EXT[it.file.type] ? it.file.type : 'image/png';
       if (type === 'image/png' && !it.info.alpha && outC.width * outC.height > 12e6) type = 'image/jpeg';
       blob = await outC.convertToBlob({ type, quality: 0.95 });

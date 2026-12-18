@@ -113,7 +113,7 @@ export function applyMask(src, w, h, alpha, bg) {
 }
 
 // ---- Mejorar la calidad: Real-ESRGAN ×4 por bloques (OS = 2 reduce cada bloque a la mitad) ----
-export async function upscale(src, w, h, onProg, isCancelled, OS = 4) {
+export async function upscale(src, w, h, onProg, isCancelled, OS = 4, alpha = false) {
   const s = (await session('up')).ses;
   const T = mobile ? 96 : 192, PAD = 12, SC = 4;
   const [ic, icx] = canvas(w, h); icx.drawImage(src, 0, 0, w, h);
@@ -140,11 +140,10 @@ export async function upscale(src, w, h, onProg, isCancelled, OS = 4) {
     if (OS === SC) ocx.putImageData(part, x0 * SC, y0 * SC);
     else { const [tc, tcx] = canvas(cw, ch); tcx.putImageData(part, 0, 0); ocx.drawImage(tc, x0 * OS, y0 * OS, (x1 - x0) * OS, (y1 - y0) * OS); }
     onProg && onProg(++k / tiles.length);
+    // en el celular se deja respirar a la tarjeta gráfica entre bloques (la pantalla también la usa)
+    if (mobile) await new Promise(r => setTimeout(r, 4));
   }
-  // se conserva la transparencia original, si la había
-  const [ac, acx] = canvas(w * OS, h * OS); acx.imageSmoothingQuality = 'high'; acx.drawImage(src, 0, 0, w * OS, h * OS);
-  const a = acx.getImageData(0, 0, w * OS, h * OS).data;
-  let hasAlpha = false; for (let i = 3; i < a.length; i += 4 * 61) if (a[i] < 250) { hasAlpha = true; break; }
-  if (hasAlpha) { const d = ocx.getImageData(0, 0, w * OS, h * OS); for (let i = 3; i < a.length; i += 4) d.data[i] = a[i]; ocx.putImageData(d, 0, 0); }
+  // se conserva la transparencia original, si la había (sin copiar la imagen grande a la memoria)
+  if (alpha) { ocx.globalCompositeOperation = 'destination-in'; ocx.imageSmoothingQuality = 'high'; ocx.drawImage(src, 0, 0, w * OS, h * OS); ocx.globalCompositeOperation = 'source-over'; }
   return oc;
 }

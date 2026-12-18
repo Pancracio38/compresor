@@ -323,6 +323,7 @@ Object.assign(S.es, {
   planImg: 'Medidas: {w}×{h}.', planEditImg: 'Se guarda en el mismo formato que el original.',
   alphaLost: 'Este formato no guarda transparencia: el fondo transparente quedará blanco.',
   planGifEdit: 'Se mantiene la calidad del GIF ({n} cuadros): solo cambia el recorte y la velocidad.',
+  upTooBig: 'La imagen ya es grande: se agrandará hasta {w}×{h}.', upTooBigPhone: 'La foto ya es grande para un celular: se agrandará hasta {w}×{h} para no quedarse sin memoria. “Mejorar calidad” rinde más con fotos pequeñas, capturas y dibujos.',
   videoFile: 'Video', convLbl: 'Resultado', audioOut: 'Audio: {n}', audioPlan: 'Audio: {n}.', audioDropped: 'Este formato no admite el audio del video y el navegador no lo puede convertir: el resultado quedará sin sonido. Elige MP4 o MKV para conservarlo.',
   job_vconv: 'Convertir video', job_gconv: 'GIF a video', job_iconv: 'Convertir imagen', job_iedit: 'Editar imagen', job_gedit: 'Editar GIF', job_acomp: 'Comprimir audio', job_pdf: 'PDF', job_edit: 'Editar video',
   f10q: 'Tengo una foto HEIC (del iPhone o de Pinterest) y no la puedo usar', f10a: 'Elige “Convertir formato”, agrega la foto y elige JPG o PNG. La app abre HEIC, HEIF, AVIF, TIFF, SVG, ICO, BMP y WebP, y los guarda en el formato que la otra página o app sí acepta.'
@@ -382,6 +383,7 @@ Object.assign(S.en, {
   planImg: 'Size: {w}×{h}.', planEditImg: 'Saved in the same format as the original.',
   alphaLost: 'This format has no transparency: transparent areas become white.',
   planGifEdit: 'The GIF keeps its quality ({n} frames): only the crop and speed change.',
+  upTooBig: 'The image is already large: it will be enlarged up to {w}×{h}.', upTooBigPhone: 'This photo is already large for a phone: it will be enlarged up to {w}×{h} so it doesn’t run out of memory. “Enhance quality” works best with small photos, screenshots and drawings.',
   videoFile: 'Video', convLbl: 'Result', audioOut: 'Audio: {n}', audioPlan: 'Audio: {n}.', audioDropped: 'This format can’t hold the video’s audio and the browser can’t convert it: the result will have no sound. Choose MP4 or MKV to keep it.',
   job_vconv: 'Convert video', job_gconv: 'GIF to video', job_iconv: 'Convert image', job_iedit: 'Edit image', job_gedit: 'Edit GIF', job_acomp: 'Compress audio', job_pdf: 'PDF', job_edit: 'Edit video',
   f10q: 'I have a HEIC photo (from an iPhone or Pinterest) and can’t use it', f10a: 'Choose “Convert format”, add the photo and pick JPG or PNG. The app opens HEIC, HEIF, AVIF, TIFF, SVG, ICO, BMP and WebP, and saves them in the format the other site or app accepts.'

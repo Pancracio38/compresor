@@ -28,7 +28,7 @@ es: {
   applyAll: 'Estas opciones se aplican a todos los videos de la lista.',
   s3: 'Listo', progress: 'avance', left: 'falta aprox.', elapsed: 'transcurrido', cancel: 'Cancelar', close: 'Cerrar',
   cmpNoPlay: 'Este navegador no puede reproducir el resultado aquí, pero el archivo está bien: ábrelo con tu reproductor.',
-  cmpHelp: 'Arrastra la línea para comparar el mismo cuadro: a la izquierda el original y a la derecha el comprimido.',
+  cmpHelp: 'Arrastra la línea para comparar el mismo cuadro: a la izquierda el original y a la derecha el resultado.',
   original: 'Original', result: 'Comprimido', zoom: 'Ampliar',
   faqTitle: 'Preguntas frecuentes',
   f1q: '¿Se suben mis videos a algún servidor?', f1a: 'No. Todo se procesa en tu propio dispositivo con el navegador. Tus archivos nunca salen de tu computadora o celular, y la página funciona incluso sin internet una vez abierta.',
@@ -98,7 +98,7 @@ en: {
   applyAll: 'These options apply to every video in the list.',
   s3: 'Go', progress: 'progress', left: 'time left', elapsed: 'elapsed', cancel: 'Cancel', close: 'Close',
   cmpNoPlay: 'This browser cannot play the result here, but the file is fine: open it with your player.',
-  cmpHelp: 'Drag the line to compare the same frame: original on the left, compressed on the right.',
+  cmpHelp: 'Drag the line to compare the same frame: original on the left, result on the right.',
   original: 'Original', result: 'Compressed', zoom: 'Zoom',
   faqTitle: 'Frequently asked questions',
   f1q: 'Are my videos uploaded to a server?', f1a: 'No. Everything is processed on your own device by the browser. Your files never leave your computer or phone, and the page even works offline once opened.',
@@ -487,6 +487,38 @@ Object.assign(S.en, {
   slotAdd: 'Add', slotN: 'Sticker {i}', slotEditing: 'Editing', slotWorking: 'Making…', slotError: 'Failed', slotPending: 'Unfinished', stkSlotSaved: 'Sticker {n} saved!',
   stkSave: 'Done: save this sticker', stkRedo: 'Make this sticker again', stkDiscard: 'Discard this sticker', stkRemove: 'Remove from pack', stkSaveNote: 'Tapping “Done” saves it in its box above so you can go on with the next one.',
   selDiscard: 'Discard', selFailed: 'Something went wrong. Tap again or reload the page.'
+});
+Object.assign(S.es, {
+  resultGen: 'Resultado', done1Gen: '¡Listo! El resultado pesa {b}', doneNGen: '¡Listo! {n} archivos hechos ({b} en total)',
+  gs_up: 'Fotos, GIFs y videos más nítidos y grandes con IA', drop_up: 'Fotos, GIFs o videos: JPG, PNG, WebP, HEIC, GIF, MP4…',
+  planMvUp: 'De {w}×{h}, {s} veces más grande: {n} cuadros, uno por uno.', mvUpReduced: 'Se trabaja desde {w}×{h} para no pasar del tamaño que tu equipo aguanta.',
+  mvUpSlow: 'Tarda: cada cuadro es como mejorar una foto ({n} cuadros). Recorta el video para que sea más rápido.', mvUpSlowLong: 'Son {n} cuadros: puede tardar mucho. Mejor recorta un pedazo corto.',
+  mvUpWorking: 'Mejorando los cuadros…', mvUpAlreadyBig: 'Ya tiene buena resolución: no quedará más grande, solo un poco más nítido.', mvUpFrame: 'Mejorando cuadro {i} de {n}…', mvUpNote: 'Ahora mide {w}×{h} ({n} cuadros mejorados). Tardó {d}.'
+});
+Object.assign(S.en, {
+  resultGen: 'Result', done1Gen: 'Done! The result weighs {b}', doneNGen: 'Done! {n} files ready ({b} in total)',
+  gs_up: 'Sharper, bigger photos, GIFs and videos with AI', drop_up: 'Photos, GIFs or videos: JPG, PNG, WebP, HEIC, GIF, MP4…',
+  planMvUp: 'From {w}×{h}, {s} times bigger: {n} frames, one by one.', mvUpReduced: 'Working from {w}×{h} so it stays within what your device can handle.',
+  mvUpSlow: 'It takes a while: each frame is like enhancing a photo ({n} frames). Trim the video to make it faster.', mvUpSlowLong: 'That is {n} frames: it may take a long time. Better trim a short part.',
+  mvUpWorking: 'Enhancing the frames…', mvUpAlreadyBig: 'It already has a good resolution: it won’t get bigger, only a bit sharper.', mvUpFrame: 'Enhancing frame {i} of {n}…', mvUpNote: 'Now {w}×{h} ({n} frames enhanced). Took {d}.'
+});
+Object.assign(S.es, {
+  bgHowL: 'Cómo quitarlo', bgAutoPhoto: 'Automático: es una foto', bgAutoAnime: 'Automático: es un dibujo o anime', bgHand: 'A mano: tú marcas qué se queda',
+  moreOpts: 'Más opciones', howWorks: '¿Cómo funciona?', stkWhatT: '¿Qué pide WhatsApp?', fxMore: 'Velocidad y mejorar el audio',
+  selTitle: 'Quitar el fondo a mano', selSumOff: 'Toca lo que se queda (verde) y lo que se quita (rojo).', selNeedMarks: 'Marca en la imagen qué se queda para poder seguir.',
+  stkOpen: 'Abrir un paquete que ya tengo (.wastickers)', stkNew: 'Empezar otro paquete', stkNewAsk: '¿Vaciar las casillas para armar otro paquete? Los stickers hechos se borran de aquí (si ya los descargaste o añadiste a WhatsApp, ahí siguen).',
+  stkPackEmpty: 'El archivo no tiene stickers.', stkPackOpened: 'Se abrieron {n} stickers del paquete.', stkPackBad: 'No se pudo abrir ese archivo: elige un .wastickers.',
+  stkSavedOne: 'Este sticker ya está hecho. Si no lo quieres, quítalo del paquete.',
+  mvUpSlowGif: 'Tarda: cada cuadro es como mejorar una foto ({n} cuadros).'
+});
+Object.assign(S.en, {
+  bgHowL: 'How to remove it', bgAutoPhoto: 'Automatic: it’s a photo', bgAutoAnime: 'Automatic: it’s a drawing or anime', bgHand: 'By hand: you mark what stays',
+  moreOpts: 'More options', howWorks: 'How does it work?', stkWhatT: 'What does WhatsApp require?', fxMore: 'Speed and audio enhancement',
+  selTitle: 'Remove the background by hand', selSumOff: 'Tap what stays (green) and what goes (red).', selNeedMarks: 'Mark on the image what stays to continue.',
+  stkOpen: 'Open a pack I already have (.wastickers)', stkNew: 'Start another pack', stkNewAsk: 'Empty the boxes to build another pack? The stickers made here are removed (if you downloaded them or added them to WhatsApp, they stay there).',
+  stkPackEmpty: 'The file has no stickers.', stkPackOpened: '{n} stickers opened from the pack.', stkPackBad: 'Couldn’t open that file: choose a .wastickers.',
+  stkSavedOne: 'This sticker is already made. If you don’t want it, remove it from the pack.',
+  mvUpSlowGif: 'It takes a while: each frame is like enhancing a photo ({n} frames).'
 });
 const pick = () => { try { const s = localStorage.getItem('compresor.lang'); if (s === 'es' || s === 'en') return s; } catch (e) {} return /^es\b/i.test(navigator.language || 'es') ? 'es' : 'en'; };
 window.LANG = pick();

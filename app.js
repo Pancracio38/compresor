@@ -33,7 +33,7 @@ const GOALS = {
   compress: { video: 'compress', gif: 'gif', img: 'img', audio: 'acomp' },
   convert: { video: 'vconv', gif: 'gconv', img: 'iconv', audio: 'audio' },
   edit: { video: 'compress', img: 'iedit', gif: 'gedit' },
-  up: { img: 'up' },
+  up: { img: 'up', gif: 'gifup', video: 'vup' },
   bg: { img: 'bg', gif: 'gifbg' },
   gif: { video: 'gif' },
   merge: { video: 'compress' },
@@ -70,6 +70,10 @@ function jobOf(it) {
   if (j === 'gconv' && STILL_OUT.includes(opt.cv.gif)) j = 'iconv';
   return j;
 }
+// el resultado se llama "comprimido" solo cuando la tarea fue comprimir
+const COMP_JOBS = ['compress', 'img', 'acomp'];
+const isComp = it => !!it && (COMP_JOBS.includes(jobOf(it)) || (jobOf(it) === 'gif' && it.kind === 'gif')) && goal !== 'edit' && goal !== 'merge';
+const resLbl = it => T(isComp(it) ? 'result' : 'resultGen');
 const gifJob = it => ['gif', 'gifbg', 'gedit'].includes(jobOf(it));
 const tgtKey = it => gifJob(it) ? 'gt' : jobOf(it) === 'img' ? 'imt' : 'vt';
 const tgtOf = it => opt[tgtKey(it)];
@@ -80,8 +84,8 @@ const spdOf = it => SPEED_JOBS.includes(jobOf(it)) ? (+$('speed').value || 1) : 
 const VM = () => goal === 'edit' ? 'q' : opt.vmode;
 const QL = () => goal === 'edit' ? 'alta' : opt.qual;
 const RES = () => goal === 'edit' ? 'orig' : $('res').value;
-const CROP_JOBS = ['compress', 'gif', 'gifbg', 'gedit', 'frames', 'bg', 'up', 'img', 'iedit', 'stk'];
-const TRIM_JOBS = ['compress', 'gif', 'audio', 'acomp', 'frames', 'vconv', 'stk'];
+const CROP_JOBS = ['compress', 'gif', 'gifbg', 'gedit', 'frames', 'bg', 'up', 'img', 'iedit', 'stk', 'vup', 'gifup'];
+const TRIM_JOBS = ['compress', 'gif', 'audio', 'acomp', 'frames', 'vconv', 'stk', 'vup'];
 const cropOn = it => CROP_JOBS.includes(jobOf(it));
 const trimOn = it => TRIM_JOBS.includes(jobOf(it));
 const ctxOf = it => { const i = it.info || {}, cr = cropOn(it) ? it.crop || null : null, tr = trimOn(it) ? it.trim : null; return { file: it.file, info: it.info, a: tr ? tr.a : 0, b: tr ? tr.b : (i.dur || 0), get dur() { return Math.max(0.1, this.b - this.a); }, trimmed: !!tr && (tr.a > 0.05 || tr.b < i.dur - 0.05), crop: cr, w: cr ? cr.w : i.w, h: cr ? cr.h : i.h, spd: spdOf(it) }; };
@@ -150,9 +154,14 @@ $('clearAll').addEventListener('click', () => { if (busy) return; items.forEach(
 // pegar un archivo con Ctrl+V
 document.addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length && !busy) addFiles(fs); });
 
+// WebP animado (como los stickers de WhatsApp): se trata igual que un GIF
+async function isAnimWebp(f) {
+  try { const h = new Uint8Array(await f.slice(0, 21).arrayBuffer()), s = String.fromCharCode(...h); return s.startsWith('RIFF') && s.slice(8, 16) === 'WEBPVP8X' && (h[20] & 2) !== 0; } catch (e) { return false; }
+}
 async function isGif(f) {
   if (/\.gif$/i.test(f.name) || f.type === 'image/gif') return true;
-  try { const h = new Uint8Array(await f.slice(0, 6).arrayBuffer()); return String.fromCharCode(...h).startsWith('GIF8'); } catch (e) { return false; }
+  try { const h = new Uint8Array(await f.slice(0, 6).arrayBuffer()); if (String.fromCharCode(...h).startsWith('GIF8')) return true; } catch (e) { return false; }
+  return isAnimWebp(f);
 }
 
 const IMG_RE = /\.(png|jpe?g|jfif|pjpeg|webp|bmp|avif|heic|heif|hif|tiff?|svg|ico|cur)$/i;
@@ -359,11 +368,15 @@ $('amt').addEventListener('input', custom); $('unit').addEventListener('change',
 const pressGroup = (id, attr, val) => $(id).querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x.dataset[attr] === val));
 // ---------- qué hacer ----------
 const ACC = { v: 'video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts', i: 'image/*,.heic,.heif,.hif,.tif,.tiff,.svg,.ico,.jfif,.avif', a: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac' };
-const ACCEPT = { compress: 'via', convert: 'via', edit: 'vi', up: 'i', bg: 'i', gif: 'v', merge: 'v', audio: 'va', frames: 'v', sticker: 'vi' };
+const ACCEPT = { compress: 'via', convert: 'via', edit: 'vi', up: 'vi', bg: 'i', gif: 'v', merge: 'v', audio: 'va', frames: 'v', sticker: 'vi' };
 // un sticker animado dura como máximo 10 s: un video largo empieza con los primeros 5 s elegidos
 function stkTrim(it) { if (goal === 'sticker' && it.kind === 'video' && it.trim && it.trim.a < 0.05 && it.trim.b > it.info.dur - 0.05 && it.info.dur > 10) it.trim = { a: 0, b: 5 }; }
 function setGoal(g) {
+  // los stickers terminados son del paquete: se apartan al cambiar de objetivo y vuelven al regresar
+  if (goal === 'sticker' && g !== 'sticker') { stkStash = items.filter(x => x.st === 'done' && x.out && x.out.stk); items = items.filter(x => !stkStash.includes(x)); if (stkStash.includes(sel)) sel = items[0] || null; }
+  if (g === 'sticker' && goal !== 'sticker' && stkStash.length) { items = stkStash.concat(items); stkStash = []; }
   goal = g;
+  if (g === 'sticker') stkRestore();
   items.forEach(stkTrim);
   if (g === 'gif' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
   if (g === 'edit' && !cropOpen()) $('cropBody').classList.remove('hidden');
@@ -411,6 +424,7 @@ $('cvFmt').addEventListener('click', e => {
 $('vmode').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; opt.vmode = b.dataset.m; render(); refreshEstimate(); });
 $('quals').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; opt.qual = b.dataset.q; render(); refreshEstimate(); });
 ['res', 'vfmt', 'fps', 'rot', 'mute', 'speed', 'afx'].forEach(id => $(id).addEventListener('change', () => { render(); refreshEstimate(); }));
+['stkBg', 'bgModel'].forEach(id => $(id).addEventListener('change', () => { if ($(id).value === 'hand') { $('selBody').classList.remove('hidden'); requestAnimationFrame(() => $('selbox').scrollIntoView({ behavior: 'smooth', block: 'start' })); } }));
 ['gmax', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'pdfOne', 'stkBg', 'stkBorder', 'stkFit', 'stkQual'].forEach(id => $(id).addEventListener('change', () => render()));
 
 const readyX = x => (x.st === 'ready' || x.st === 'cancel') && !!jobOf(x);
@@ -424,7 +438,7 @@ function render() {
   const edit = goal === 'edit';
   pressGroup('vmode', 'm', opt.vmode); pressGroup('quals', 'q', opt.qual);
   const comp = isV && job === 'compress', g = gifJob(it), audio = job === 'audio', acomp = job === 'acomp', frames = job === 'frames';
-  const bg = job === 'bg' || job === 'gifbg', up = job === 'up', imgc = job === 'img', iedit = job === 'iedit';
+  const bg = job === 'bg' || job === 'gifbg', up = job === 'up' || job === 'vup' || job === 'gifup', imgc = job === 'img', iedit = job === 'iedit';
   const merge = mergeOn();
   $('vmodeBox').classList.toggle('hidden', !comp || edit);
   $('qbox').classList.toggle('hidden', !((comp && !edit && opt.vmode === 'q') || acomp));
@@ -476,21 +490,23 @@ function render() {
   $('go').disabled = busy || !todo;
   if (goal === 'sticker') {
     // modo paquete: se trabaja un sticker a la vez (el de la casilla elegida)
-    const can = !!sel && (readyX(sel) || sel.st === 'done');
+    const can = !!sel && !sel.restored && (readyX(sel) || sel.st === 'done') && !(handMode(sel) && !hasMarks(sel));
     $('go').disabled = busy || !can;
     $('go').textContent = T(sel && sel.st === 'done' ? 'stkRedo' : 'stkSave');
     $('stkDiscard').classList.toggle('hidden', !sel || busy);
     $('stkDiscard').textContent = T(sel && sel.st === 'done' ? 'stkRemove' : 'stkDiscard');
     $('ready').classList.toggle('hidden', busy || !sel);
-    $('step2').classList.toggle('hidden', !sel);
-    $('readyNote').textContent = sel ? T('stkSaveNote') : '';
+    $('step2').classList.toggle('hidden', !sel || !!sel.restored);
+    $('go').classList.toggle('hidden', !!(sel && sel.restored));
+    $('readyNote').textContent = !sel ? '' : sel.restored ? T('stkSavedOne') : handMode(sel) && !hasMarks(sel) ? T('selNeedMarks') : T('stkSaveNote');
     saveSettings();
     return;
   }
-  $('stkDiscard').classList.add('hidden');
-  const GO = { compress: edit ? 'goSave' : 'compress', gif: kind === 'gif' ? 'compress' : 'makeGif', gedit: 'goSave', audio: goal === 'convert' || kind === 'audio' ? 'goConv' : 'extractAudio', acomp: 'compress', frames: 'goFrames', bg: 'goBg', gifbg: 'goBg', up: 'goUp', img: 'goImg', iconv: 'goConv', vconv: 'goConv', gconv: 'goConv', iedit: 'goSave', stk: 'goStk' };
+  $('stkDiscard').classList.add('hidden'); $('go').classList.remove('hidden');
+  const GO = { compress: edit ? 'goSave' : 'compress', gif: kind === 'gif' ? 'compress' : 'makeGif', gedit: 'goSave', audio: goal === 'convert' || kind === 'audio' ? 'goConv' : 'extractAudio', acomp: 'compress', frames: 'goFrames', bg: 'goBg', gifbg: 'goBg', up: 'goUp', vup: 'goUp', gifup: 'goUp', img: 'goImg', iconv: 'goConv', vconv: 'goConv', gconv: 'goConv', iedit: 'goSave', stk: 'goStk' };
   $('go').textContent = !has || !job ? T(goal ? 'go_' + goal : 'compress') : mergeN > 1 && todo === mergeN ? T('mergeGo', { n: mergeN }) : pdfN > 1 && todo === pdfN ? T('pdfGo', { n: pdfN }) : todo > 1 ? T('processN', { n: todo }) : T(GO[job] || 'compress');
   $('readyNote').textContent = !n ? (has && goal ? T('noneForGoal', { g: T('g_' + goal) }) : '') : kind === 'gif' ? T('noteGif') : kind === 'img' ? T('noteImg') : kind === 'audio' ? T('noteImg') : job === 'vconv' ? '' : T('noteVideo');
+  if (it && handMode(it) && !hasMarks(it) && readyX(it)) { $('go').disabled = true; $('readyNote').textContent = T('selNeedMarks'); }
   saveSettings();
 }
 
@@ -875,8 +891,8 @@ async function runAudio(it, sink) {
 
 // ---------- GIF ----------
 async function gifOpen(f) {
-  const data = await f.arrayBuffer();
-  const dc = new ImageDecoder({ data, type: 'image/gif' });
+  const data = await f.arrayBuffer(), webp = await isAnimWebp(f);
+  const dc = new ImageDecoder({ data, type: webp ? 'image/webp' : 'image/gif' });
   await dc.tracks.ready; await dc.completed;
   const n = dc.tracks.selectedTrack.frameCount;
   const dur = [];
@@ -1123,10 +1139,18 @@ function plan() {
     $('pDet').textContent = T(m === 'one' ? 'planFrOne' : m === 'sheet' ? 'planFrSheet' : 'planFrMany', { w: X.w, h: X.h, t: tPrec(X.a), e: $('frEvery').value });
     return;
   }
+  if (job === 'vup' || job === 'gifup') {
+    const L = mvUp(it), n = job === 'vup' ? Math.round(X.dur * L.fps) : it.info.n;
+    $('pLbl').textContent = T('resultLbl');
+    $('pSize').textContent = `${L.ow}×${L.oh}`;
+    $('pDet').textContent = T('planMvUp', { w: Math.round(X.w), h: Math.round(X.h), s: L.sc, n });
+    w.textContent = [L.ow <= X.w * 1.1 ? T('mvUpAlreadyBig') : L.k < 1 ? T('mvUpReduced', { w: L.w, h: L.h }) : '', T(n > 300 ? 'mvUpSlowLong' : it.kind === 'gif' ? 'mvUpSlowGif' : 'mvUpSlow', { n })].filter(Boolean).join(' ');
+    return;
+  }
   if (job === 'bg' || job === 'up') {
     const sc = +$('upScale').value, fill = $('bgFill').value;
     $('pLbl').textContent = T('resultLbl');
-    if (job === 'bg') { $('pSize').textContent = `${X.w}×${X.h}`; $('pDet').textContent = T('planBg', { m: T($('bgModel').value === 'anime' ? 'bgAnime' : 'bgPhoto'), f: T(fill === 'none' ? 'planTransp' : 'planFilled') }); if (hasSel(it)) w.textContent = T('selUsed'); }
+    if (job === 'bg') { $('pSize').textContent = `${X.w}×${X.h}`; $('pDet').textContent = T('planBg', { m: T(bgM() === 'anime' ? 'bgAnime' : 'bgPhoto'), f: T(fill === 'none' ? 'planTransp' : 'planFilled') }); if (hasSel(it)) w.textContent = T('selUsed'); }
     else { const L = upIn(X.w, X.h, sc), ow = L.w * sc, oh = L.h * sc; $('pSize').textContent = `${ow}×${oh}`; $('pDet').textContent = T('planUp', { w: Math.round(X.w), h: Math.round(X.h), s: sc }); if (L.k < 1) { w.textContent = T(phone ? 'upTooBigPhone' : 'upTooBig', { w: ow, h: oh }); } }
     if (batch) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
     return;
@@ -1266,7 +1290,7 @@ async function run() {
       $('sSpdL').textContent = gifJob(it) ? T('attempt') : T('speed');
       try {
         const job = jobOf(it);
-        const out = job === 'stk' ? await runSticker(it) : gifJob(it) ? await runGif(it, sink) : job === 'audio' || job === 'acomp' ? await runAudio(it, sink) : job === 'frames' ? await runFrames(it, sink) : ['bg', 'up', 'img', 'iconv', 'iedit'].includes(job) ? await runImg(it, sink) : job === 'vconv' ? await runConv(it, sink) : job === 'gconv' ? await runGifVideo(it, sink) : await runVideo(it, sink);
+        const out = job === 'stk' ? await runSticker(it) : job === 'vup' ? await runVideoUp(it, sink) : job === 'gifup' ? await runGifUp(it, sink) : gifJob(it) ? await runGif(it, sink) : job === 'audio' || job === 'acomp' ? await runAudio(it, sink) : job === 'frames' ? await runFrames(it, sink) : ['bg', 'up', 'img', 'iconv', 'iedit'].includes(job) ? await runImg(it, sink) : job === 'vconv' ? await runConv(it, sink) : job === 'gconv' ? await runGifVideo(it, sink) : await runVideo(it, sink);
         it.out = out; it.st = 'done'; okN++; inBytes += it.file.size; outBytes += out.size; lastOut = it;
         if (job !== 'stk') autoSave(out); addHist(it.file.name, job === 'compress' && goal === 'edit' ? 'edit' : job, it.file.size, out.size);
       } catch (e) {
@@ -1287,7 +1311,8 @@ async function run() {
   const secs = (performance.now() - t0) / 1000;
   if (okN) {
     const where = sink.dir ? T('savedFolder', { f: sink.dir.name }) : sink.handle ? T('savedAs', { f: sink.handle.name }) : T('savedDownloads');
-    $('sumTitle').textContent = okN > 1 ? T('doneN', { n: okN, a: fmt(inBytes), b: fmt(outBytes) }) : T('done1', { b: fmt(outBytes) });
+    const allComp = items.filter(x => x.st === 'done').every(isComp);
+    $('sumTitle').textContent = okN > 1 ? T(allComp ? 'doneN' : 'doneNGen', { n: okN, a: fmt(inBytes), b: fmt(outBytes) }) : T(allComp ? 'done1' : 'done1Gen', { b: fmt(outBytes) });
     $('sumText').textContent = `${where} ${T('tookTime', { d: t(secs) })}.` + (errs ? ' ' + T('someFailed', { n: errs }) : '') + (cancelled ? ' ' + T('stoppedRest') : '');
     $('summary').classList.remove('hidden');
     if (jobsN === 1 && lastOut && lastOut.out) {
@@ -1324,13 +1349,14 @@ function showGifCompare(it) {
   $('gifcmp').classList.remove('hidden');
   $('gifcmp').classList.toggle('checker', !!it.out.img || jobOf(it) === 'gifbg');
   $('imgA').src = it.view || it.thumb; $('capA').textContent = `${T('original')} · ${fmt(it.file.size)}`;
-  $('imgB').src = it.out.url; $('capB').textContent = `${T('result')} · ${fmt(it.out.size)}`;
+  $('imgB').src = it.out.url; $('capB').textContent = `${resLbl(it)} · ${fmt(it.out.size)}`;
 }
 async function openCompare(it) {
   if (it.out && (it.out.gif || it.out.img)) { closeCompare(); showGifCompare(it); $('gifcmp').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
   closeCompare();
   const box = $('compare'); box.classList.remove('hidden'); box.dataset.id = it.id;
   $('cmpTitle').textContent = T('cmpTitle', { n: it.out.name });
+  $('cmpWrap').querySelector('.tag.r').textContent = resLbl(it);
   const v = $('cmpVideo'); v.classList.remove('hidden'); $('cmpNoPlay').classList.add('hidden');
   v.onerror = () => { v.classList.add('hidden'); $('cmpNoPlay').classList.remove('hidden'); };
   v.src = it.out.url;
@@ -1370,7 +1396,7 @@ document.addEventListener('langchange', () => { render(); renderHist(); if (cmp)
 // ---------- recortar zona ----------
 const ASPECTS = [['free', 0], ['16:9', 16 / 9], ['9:16', 9 / 16], ['1:1', 1], ['4:3', 4 / 3], ['4:5', 0.8]];
 let cropAsp = 0, cropGen = 0, cropDrag = null, cropTimer = null;
-const cropOK = it => !!it && !!it.info && it.st !== 'error' && it.st !== 'read' && cropOn(it);
+const cropOK = it => !!it && !it.restored && !!it.info && it.st !== 'error' && it.st !== 'read' && cropOn(it);
 const cropOpen = () => !$('cropBody').classList.contains('hidden');
 function renderCrop() {
   const it = sel, show = cropOK(it) && !(it.kind === 'video' && mergeOn());
@@ -1770,6 +1796,28 @@ function makeZip(files) {
   end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, csz, true); end.setUint32(16, off, true);
   return new Blob([...parts, ...central, end], { type: 'application/zip' });
 }
+// Lee un zip (.wastickers): guardado sin comprimir o con "deflate"
+async function readZip(buf) {
+  const u = new Uint8Array(buf), dv = new DataView(buf), out = [];
+  let e = -1; for (let i = u.length - 22; i >= Math.max(0, u.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('zip');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  const td = new TextDecoder();
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = td.decode(u.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + xl + cl;
+    if (name.endsWith('/')) continue;
+    const ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), raw = u.subarray(ds, ds + csz);
+    let data;
+    if (method === 0) data = raw.slice();
+    else if (method === 8) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else continue;
+    out.push({ name: name.split('/').pop(), data });
+  }
+  return out;
+}
 async function writeOut(it, sink, blob, name, type) {
   const s = await openSink(sink, name, type);
   if (s) { await s.w.write(blob); await s.w.close(); }
@@ -1851,6 +1899,78 @@ const BG_MAX = phone ? (MEM >= 6 ? 16e6 : 12e6) : 60e6;
 // Medidas de entrada para que el resultado de "Mejorar calidad" no pase del límite
 function upIn(w, h, sc) { const U = UPM(), k = Math.min(1, U.side / (Math.max(w, h) * sc), Math.sqrt(U.px / (w * h * sc * sc)), Math.sqrt(U.inPx / (w * h))); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), k }; }
 function shrink(src, W2, H2) { const c2 = new OffscreenCanvas(W2, H2), cx2 = c2.getContext('2d'); cx2.imageSmoothingQuality = 'high'; cx2.drawImage(src, 0, 0, W2, H2); return c2; }
+// ---- mejorar calidad de videos y GIFs: cada cuadro con la misma IA que las fotos ----
+// El resultado se limita (Full HD en PC, 720p en celulares; GIFs más chicos), si no tardaría horas y no cabría en la memoria.
+function mvUp(it) {
+  const X = ctxOf(it), sc = +$('upScale').value, gif = it.kind === 'gif';
+  const strong = !phone || (aiTier && aiTier.fast);
+  const maxSide = gif ? (strong ? 960 : 640) : (strong ? 1920 : 1280), maxPx = gif ? (strong ? 960 * 540 : 640 * 360) : (strong ? 1920 * 1080 : 1280 * 720);
+  const k = Math.min(1, maxSide / (Math.max(X.w, X.h) * sc), Math.sqrt(maxPx / (X.w * X.h * sc * sc)));
+  const even = v => Math.max(2, 2 * Math.round(v / 2));
+  const w = even(X.w * k), h = even(X.h * k);
+  return { sc, k, w, h, ow: w * sc, oh: h * sc, fps: gif ? 0 : Math.min(30, Math.round(X.info.fps) || 30) };
+}
+async function runVideoUp(it, sink) {
+  const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
+  const X = ctxOf(it), L = mvUp(it), ai = await loadAI(), name = baseName(it.file.name) + T('sufUp', { s: L.sc }) + '.mp4';
+  phase(T('aiDownloading', { p: 0 }));
+  await ai.upModel(p => phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('mvUpWorking')));
+  const total = Math.max(1, Math.round(X.dur * L.fps));
+  const fc = new OffscreenCanvas(L.w, L.h), fx = fc.getContext('2d'); fx.imageSmoothingQuality = 'high';
+  let done = 0;
+  const s = await openSink(sink, name, 'video/mp4'), input = mkInput(it.file);
+  const target = s ? new M.StreamTarget(s.w, { chunked: true }) : new M.BufferTarget();
+  const output = new M.Output({ format: new M.Mp4OutputFormat(s ? {} : { fastStart: 'in-memory' }), target });
+  try {
+    const video = { codec: 'avc', forceTranscode: true, width: L.w, height: L.h, fit: 'fill', frameRate: L.fps, bitrate: M.QUALITY_VERY_HIGH, keyFrameInterval: 2,
+      processedWidth: L.ow, processedHeight: L.oh,
+      process: async smp => {
+        if (cancelled) throw new Error('cancelado');
+        fx.clearRect(0, 0, L.w, L.h); smp.draw(fx, 0, 0, L.w, L.h);
+        const out = await ai.upscale(fc, L.w, L.h, null, () => cancelled, L.sc);
+        done++; phase(T('mvUpFrame', { i: done, n: total })); prog(it, Math.min(0.99, done / total), el(), done + '/' + total);
+        return out;
+      } };
+    if (X.crop) video.crop = cropOpt(X.crop);
+    conv = await M.Conversion.init({ input, output, ...trimOpt(X), video, audio: {} });
+    if (!conv.isValid) throw new Error(T('cantConvert') + ' (' + conv.discardedTracks.map(d => d.reason).join(', ') + ')');
+    await conv.execute();
+  } catch (e) {
+    if (s) { try { await s.w.abort?.(); } catch (x) {} }
+    throw e;
+  } finally { conv = null; try { input.dispose(); } catch (e) {} }
+  if (cancelled) throw new Error('cancelado');
+  const out = await finishOut(it, s, target, name, 'video/mp4');
+  out.note = T('mvUpNote', { w: L.ow, h: L.oh, n: done, d: t(el()) }) + (L.k < 1 ? ' ' + T('mvUpReduced', { w: L.w, h: L.h }) : '');
+  out.cmp = true;
+  return out;
+}
+async function runGifUp(it, sink) {
+  const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
+  const L = mvUp(it), ai = await loadAI(), base = gifSrcFromDecoder(it.info, it.crop, 1), name = baseName(it.file.name) + T('sufUp', { s: L.sc }) + '.gif';
+  await ai.upModel(p => phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('mvUpWorking')));
+  const fc = new OffscreenCanvas(L.w, L.h), fx = fc.getContext('2d'), frames = [];
+  let src;
+  try {
+    for (let i = 0; i < base.n; i++) {
+      if (cancelled) throw new Error('cancelado');
+      await base.draw(i, fx, L.w, L.h);
+      const up = await ai.upscale(fc, L.w, L.h, null, () => cancelled, L.sc, it.info.alpha);
+      frames.push(await createImageBitmap(up));
+      phase(T('mvUpFrame', { i: i + 1, n: base.n })); prog(it, (i + 1) / base.n * 0.8, el(), (i + 1) + '/' + base.n);
+    }
+    src = { ...base, w: L.ow, h: L.oh, draw: async (i, cx, W, H) => { cx.clearRect(0, 0, W, H); cx.drawImage(frames[i], 0, 0, W, H); } };
+    phase(T('gifMaking'));
+    const r = await gifEncode(src, { scale: 1, step: 1, colors: 256, tol: 0 }, outFrames(src, 1), (j, N) => prog(it, 0.8 + 0.2 * j / N, el(), '—'));
+    const s = await openSink(sink, name, 'image/gif');
+    if (s) { await s.w.write(new Blob([r.bytes], { type: 'image/gif' })); await s.w.close(); }
+    const out = await finishOut(it, s, { buffer: r.bytes }, name, 'image/gif');
+    out.note = T('mvUpNote', { w: r.W, h: r.H, n: base.n, d: t(el()) }) + (L.k < 1 ? ' ' + T('mvUpReduced', { w: L.w, h: L.h }) : '');
+    out.gif = true;
+    return out;
+  } finally { frames.forEach(f => f.close()); }
+}
+
 async function runImg(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
   const X = ctxOf(it), job = jobOf(it), base = baseName(it.file.name);
@@ -1873,7 +1993,7 @@ async function runImg(it, sink) {
     phase(T('aiLoading'));
     const ai = await loadAI();
     if (job === 'bg') {
-      const m = $('bgModel').value, fill = fillColor();
+      const m = bgM(), fill = fillColor();
       if (w * h > BG_MAX) { const k = Math.sqrt(BG_MAX / (w * h)); w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
       phase(T('aiWorking'));
       const mask = hasSel(it) ? await selAlphaStill(it, src, w, h, phase) : await ai.bgMask(src, w, h, p => { phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('aiWorking')); prog(it, p * 0.8, el(), '—'); }, m);
@@ -1926,7 +2046,7 @@ async function imgCompress(src, w, h, tb, fmtSel, onP) {
   return best;
 }
 // GIF sin fondo: se procesa cada cuadro con el modelo
-async function gifSrcMasked(base, onProg, model = $('bgModel').value, fill = fillColor()) {
+async function gifSrcMasked(base, onProg, model = bgM(), fill = fillColor()) {
   const ai = await loadAI();
   const k = Math.min(1, 640 / Math.max(base.w, base.h)), W = Math.max(2, Math.round(base.w * k)), H = Math.max(2, Math.round(base.h * k));
   const c = new OffscreenCanvas(W, H), cx = c.getContext('2d', { willReadFrequently: true }), frames = [];
@@ -1945,10 +2065,10 @@ async function gifSrcMasked(base, onProg, model = $('bgModel').value, fill = fil
 }
 let aiGen = 0, aiTier = null;
 async function aiNote(job) {
-  const el = $('aiNote'), useSel = SEL_JOBS.includes(job) && hasSel(sel), on = ['bg', 'gifbg', 'up'].includes(job) || (job === 'stk' && $('stkBg').value !== 'no') || useSel;
+  const el = $('aiNote'), useSel = SEL_JOBS.includes(job) && hasSel(sel), on = ['bg', 'gifbg', 'up', 'vup', 'gifup'].includes(job) || (job === 'stk' && $('stkBg').value !== 'no') || useSel || (SEL_JOBS.includes(job) && handMode(sel));
   el.classList.toggle('hidden', !on); $('aiModeBox').classList.toggle('hidden', !on);
   if (!on) return;
-  const g = ++aiGen, model = job === 'up' ? 'up' : useSel ? 'samEnc' : job === 'stk' ? $('stkBg').value : $('bgModel').value;
+  const g = ++aiGen, model = ['up', 'vup', 'gifup'].includes(job) ? 'up' : useSel || (sel && handMode(sel)) ? 'samEnc' : job === 'stk' ? $('stkBg').value : bgM();
   let cached = false, tr = null;
   try { const ai = await loadAI(); cached = await ai.isModelCached(model); tr = await ai.tier(); } catch (e) {}
   if (g !== aiGen) return;
@@ -1967,9 +2087,13 @@ $('aiMode').addEventListener('change', async () => {
 // 0–1 del cuadro completo, así sirven aunque después se recorte una zona.
 const SEL_JOBS = ['bg', 'gifbg', 'stk'];
 let selTool = 1, selView = null, selGen = 0, selBusy = false;
-const selOn = it => !!it && SEL_JOBS.includes(jobOf(it)) && it.st !== 'read' && it.st !== 'error' && !!it.info && !mergeOn();
-const hasSel = it => !!it && !!it.sel && Object.values(it.sel.marks).some(a => a.length);
-const selKeys = it => hasSel(it) ? Object.keys(it.sel.marks).filter(k => it.sel.marks[k].length).map(Number).sort((a, b) => a - b) : [];
+// "A mano" es una forma más de quitar el fondo (junto a las automáticas)
+const handMode = it => { const j = jobOf(it); return j === 'stk' ? $('stkBg').value === 'hand' : (j === 'bg' || j === 'gifbg') && $('bgModel').value === 'hand'; };
+const selOn = it => !!it && !it.restored && SEL_JOBS.includes(jobOf(it)) && handMode(it) && it.st !== 'read' && it.st !== 'error' && !!it.info && !mergeOn();
+const hasMarks = it => !!it && !!it.sel && Object.values(it.sel.marks).some(a => a.length);
+const hasSel = it => hasMarks(it) && handMode(it);
+const bgM = () => $('bgModel').value === 'hand' ? 'bg' : $('bgModel').value;
+const selKeys = it => hasMarks(it) ? Object.keys(it.sel.marks).filter(k => it.sel.marks[k].length).map(Number).sort((a, b) => a - b) : [];
 const selMulti = it => it.kind === 'video' || (it.kind === 'gif' && it.info.n > 1);
 const selDims = it => { const W0 = it.info.w, H0 = it.info.h, k = Math.min(1, 1024 / Math.max(W0, H0)); return { W0, H0, W: Math.max(1, Math.round(W0 * k)), H: Math.max(1, Math.round(H0 * k)) }; };
 // cuadro completo a ≤ 1024 px (lo que se ve en el editor)
@@ -2135,7 +2259,7 @@ async function selUpdate(g) {
   const ai = await loadAI(), it = v.it, tf = selTf(it, null, v.W, v.H), acts = (it.sel && it.sel.marks[v.key]) || [];
   let r = null;
   if (acts.length) r = await selCompute(ai, v.E, v.cv, v.W, v.H, acts, tf);
-  else if (hasSel(it) && selMulti(it)) {
+  else if (hasMarks(it) && selMulti(it)) {
     // vista previa: lo marcado en el cuadro más cercano, seguido hasta aquí
     const keys = selKeys(it), near = keys.reduce((a, b) => Math.abs(b - v.key) < Math.abs(a - v.key) ? b : a);
     if (!v.near || v.near.key !== near) {
@@ -2230,7 +2354,7 @@ const keyOfVideo = (it, a, fps) => { const keys = selKeys(it), f = i => { const 
 const STK = { S: 512, still: 100 * KiB, anim: 500 * KiB, tray: 50 * KiB, secs: 10, min: 3, max: 30 };
 let webpP = null;
 const canWebp = () => webpP || (webpP = (async () => { try { const c = new OffscreenCanvas(2, 2); c.getContext('2d').fillRect(0, 0, 1, 1); return (await c.convertToBlob({ type: 'image/webp', quality: 0.8 })).type === 'image/webp'; } catch (e) { return false; } })());
-const stkOpt = () => ({ bg: $('stkBg').value, border: +$('stkBorder').value, fit: $('stkFit').value, q: $('stkQual').value });
+const stkOpt = () => ({ bg: ['bg', 'anime'].includes($('stkBg').value) ? $('stkBg').value : 'no', border: +$('stkBorder').value, fit: $('stkFit').value, q: $('stkQual').value });
 const STK_Q = { alta: { q0: 0.85, fps: 15, lossless: true }, media: { q0: 0.75, fps: 12 }, baja: { q0: 0.6, fps: 10 } };
 const stkAnimated = it => it.kind === 'video' || (it.kind === 'gif' && it.info && it.info.n > 1);
 // Zona con dibujo (sin lo transparente de los bordes): así lo recortado ocupa todo el sticker
@@ -2420,7 +2544,7 @@ async function stkPack() {
   const list = stkDone().slice(0, STK.max), anim = list.some(x => x.out.stk.anim);
   const files = [];
   for (let i = 0; i < list.length; i++) {
-    const s = list[i].out.stk;
+    const s = await stillOf(list[i]);
     const b = anim && !s.anim ? muxAnimWebp([{ bytes: s.still, ms: 1000 }, { bytes: s.still, ms: 1000 }], STK.S, STK.S) : list[i].out.file;
     files.push({ name: String(i + 1).padStart(2, '0') + '.webp', blob: b });
   }
@@ -2438,6 +2562,66 @@ async function stkShareFiles() {
   const p = await stkPack();
   return [new File([p.name], 'title.txt', { type: 'text/plain' }), new File([p.author], 'author.txt', { type: 'text/plain' }), new File([p.tray], 'tray.png', { type: 'image/png' }), ...p.files.map(f => new File([f.blob], f.name, { type: 'image/webp' }))];
 }
+// ---- el paquete se guarda en este navegador (así la próxima vez sigues donde quedaste) ----
+const IDB = { db: null, open() { return this.db || (this.db = new Promise((res, rej) => { const r = indexedDB.open('compresor', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); },
+  async get(k) { const db = await this.open(); return new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); },
+  async set(k, v) { const db = await this.open(); return new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } };
+let stkSig = '', stkStash = [], stkLoaded = false;
+// un sticker ya hecho (guardado o de un .wastickers) como casilla del paquete
+function stkItem(webp, tray, anim, name) {
+  const file = new File([webp], name || 'sticker.webp', { type: 'image/webp' }), url = URL.createObjectURL(file);
+  return { id: ++uid, file, kind: anim ? 'gif' : 'img', info: { w: 512, h: 512, n: 1, dur: [100], total: 100, fmt: 'WebP' }, trim: null, crop: null, st: 'done', est: null, err: '', thumb: url, restored: true,
+    out: { size: file.size, file, name: file.name, type: 'image/webp', url, img: true, note: '', stk: { anim, tray, still: anim ? null : null, ok: true, fromPack: true } } };
+}
+async function stillOf(x) { const s = x.out.stk; if (!s.anim && !s.still) s.still = new Uint8Array(await x.out.file.arrayBuffer()); return s; }
+async function stkPersist() {
+  const list = stkDone(), sig = list.map(x => x.id).join(',') + '|' + stkTray;
+  if (sig === stkSig) return; stkSig = sig;
+  try { await IDB.set('pack', list.map(x => ({ webp: x.out.file, tray: x.out.stk.tray, anim: x.out.stk.anim, name: x.out.name, icon: x.id === stkTray }))); } catch (e) { console.warn(e); }
+}
+async function stkRestore() {
+  if (stkLoaded) return; stkLoaded = true;
+  let saved = null; try { saved = await IDB.get('pack'); } catch (e) {}
+  if (!saved || !saved.length || goal !== 'sticker') return;
+  const add = saved.map(s => { const it = stkItem(s.webp, s.tray, s.anim, s.name); if (s.icon) stkTray = it.id; return it; });
+  items = add.concat(items); render();
+}
+async function trayFromWebp(blob) {
+  const bmp = await createImageBitmap(blob), c = new OffscreenCanvas(96, 96), x = c.getContext('2d');
+  x.drawImage(bmp, 0, 0, 96, 96); bmp.close();
+  return c.convertToBlob({ type: 'image/png' });
+}
+// abrir un .wastickers que ya tienes: sus stickers quedan en las casillas y puedes sumar más
+async function stkOpenPack(file) {
+  try {
+    const ents = await readZip(await file.arrayBuffer()), td = new TextDecoder();
+    const title = ents.find(e => /^title\.txt$/i.test(e.name)), author = ents.find(e => /^author\.txt$/i.test(e.name));
+    const webps = ents.filter(e => /\.webp$/i.test(e.name) && !/^tray/i.test(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+    const trayE = ents.find(e => /^tray/i.test(e.name) || (/\.png$/i.test(e.name)));
+    if (!webps.length) throw new Error(T('stkPackEmpty'));
+    const room = STK.max - stkDone().length, add = [];
+    for (const e of webps.slice(0, room)) {
+      const blob = new Blob([e.data], { type: 'image/webp' }), h = e.data, anim = String.fromCharCode(...h.subarray(8, 16)) === 'WEBPVP8X' && (h[20] & 2) !== 0;
+      add.push(stkItem(blob, await trayFromWebp(blob), anim, e.name));
+    }
+    if (trayE && add[0]) { add[0].out.stk.tray = new Blob([trayE.data], { type: 'image/png' }); stkTray = add[0].id; }
+    const had = stkDone().length;
+    items = items.concat(add);
+    if (title && (!had || !$('stkName').value.trim())) { $('stkName').value = td.decode(title.data).trim().slice(0, 128); store.set('stkName', $('stkName').value); }
+    if (author && (!had || !$('stkAuthor').value.trim())) { $('stkAuthor').value = td.decode(author.data).trim().slice(0, 128); store.set('stkAuthor', $('stkAuthor').value); }
+    render();
+    $('slotNote').textContent = T('stkPackOpened', { n: add.length }) + ' ' + $('slotNote').textContent;
+  } catch (e) { console.error(e); $('slotNote').textContent = T('stkPackBad'); }
+}
+$('stkOpen').addEventListener('click', () => { if (!busy) $('stkOpenFile').click(); });
+$('stkOpenFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) stkOpenPack(f); });
+$('stkNew').addEventListener('click', () => {
+  if (busy || !confirm(T('stkNewAsk'))) return;
+  const gone = items.filter(x => x.st === 'done' && x.out && x.out.stk); gone.forEach(disposeItem);
+  items = items.filter(x => !gone.includes(x)); if (gone.includes(sel)) sel = null;
+  $('stkName').value = ''; store.set('stkName', ''); render();
+});
+
 // ---- casillas del paquete (objetivo Stickers) ----
 function renderSlots() {
   const on = goal === 'sticker';
@@ -2458,6 +2642,8 @@ function renderSlots() {
     cells.push(`<button class="slot${next ? ' next' : ''}" data-add="1" ${busy ? 'disabled' : ''}><span class="plus">+</span><span>${esc(next ? T('slotAdd') : T('slotN', { i: i + 1 }))}</span></button>`);
   }
   setHTML($('slots'), cells.join(''));
+  $('stkNew').classList.toggle('hidden', !done || busy);
+  stkPersist();
   $('slotTitle').textContent = T('slotTitle');
   $('slotNote').textContent = done < STK.min ? T('slotNeed', { n: done, m: STK.min, f: STK.min - done }) : T('slotEnough', { n: done });
 }
@@ -2492,7 +2678,7 @@ function renderPack() {
   $('stkAdd').disabled = $('stkZip').disabled = few;
   $('stkAdd').classList.toggle('hidden', !(navigator.canShare && /Android/i.test(UA)));
 }
-$('stkGrid').addEventListener('click', e => { const b = e.target.closest('.stk'); if (b) { stkTray = +b.dataset.id; renderPack(); } });
+$('stkGrid').addEventListener('click', e => { const b = e.target.closest('.stk'); if (b) { stkTray = +b.dataset.id; renderPack(); stkPersist(); } });
 ['stkName', 'stkAuthor'].forEach(id => $(id).addEventListener('change', () => store.set(id, $(id).value)));
 ['stkName', 'stkAuthor'].forEach(id => { const v = store.get(id); if (v) $(id).value = v; });
 $('stkZip').addEventListener('click', async () => {

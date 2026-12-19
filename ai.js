@@ -148,6 +148,8 @@ export function applyMask(src, w, h, alpha, bg) {
 }
 
 // ---- Mejorar la calidad: Real-ESRGAN ×4 por bloques (OS = 2 reduce cada bloque a la mitad) ----
+// descarga y prepara el modelo de mejorar calidad (para avisar del avance antes de empezar)
+export async function upModel(onProg) { await session('up', onProg); onProg && onProg(1); }
 export async function upscale(src, w, h, onProg, isCancelled, OS = 4, alpha = false) {
   const s = (await session('up')).ses;
   const tr = await tier(), gpu = await hasGPU();

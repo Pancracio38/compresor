@@ -205,6 +205,9 @@ select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px
 /* mis ajustes */
 .favbox{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 18px;padding:12px 14px;border:1px dashed var(--line);border-radius:14px}
 .favbox .lbl{margin:0}
+details.favbox{display:block;border:0;padding:0;margin:0 0 12px}
+details.favbox[open]>summary{margin-bottom:8px}
+details.favbox>*:not(summary){margin-right:10px;vertical-align:middle}
 .fav{display:inline-flex;align-items:center}
 .fav .mini{min-height:36px;padding:4px 8px}
 #favForm{display:inline-flex;gap:8px;align-items:center}
@@ -214,6 +217,14 @@ select{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px
 #stkPack{margin-top:18px;background:var(--card);border-radius:14px;padding:16px}
 #stkPack h3{margin:0 0 4px;font-size:18px}
 #stkPack input{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+details.more{margin-top:6px}
+details.more>summary,details.moreopts>summary{cursor:pointer;color:var(--mute);font-size:14px;list-style:none;display:inline-flex;align-items:center;gap:6px;padding:4px 0}
+details.more>summary::before,details.moreopts>summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+details[open].more>summary::before,details[open].moreopts>summary::before{transform:rotate(45deg)}
+details.more>summary::-webkit-details-marker,details.moreopts>summary::-webkit-details-marker{display:none}
+details.moreopts{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+details.moreopts>summary{font-weight:600;color:var(--ink);font-size:15px}
+details.moreopts[open]>summary{margin-bottom:10px}
 .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px;margin:12px 0 0}
 .slot{position:relative;aspect-ratio:1;border-radius:14px;border:2px dashed var(--line);background:transparent;cursor:pointer;padding:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--mute);font:inherit;font-size:13px}
 .slot .plus{font-size:28px;line-height:1;color:var(--mute)}
@@ -299,6 +310,8 @@ footer p{margin:6px 0}
 <h3 id="slotTitle"></h3>
 <p class="note" id="slotNote" style="margin:0"></p>
 <div class="slots" id="slots"></div>
+<div class="trimfoot"><button class="link" id="stkOpen" data-t="stkOpen">Abrir un paquete que ya tengo (.wastickers)</button><button class="link hidden" id="stkNew" data-t="stkNew">Empezar otro paquete</button></div>
+<input type="file" id="stkOpenFile" accept=".wastickers,.zip,application/zip,application/octet-stream" class="hidden">
 </div>
 <label id="drop" for="file" tabindex="0">
 <strong data-t="dropMain">Haz clic aquí o arrastra los archivos</strong>
@@ -326,19 +339,8 @@ footer p{margin:6px 0}
 <div id="cropBody" class="hidden">
 <div class="chips" id="cropAsp" role="group" aria-label="Proporción"></div>
 <div id="cropStage"><canvas id="cropCv" width="640" height="360"></canvas><div id="cropRect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
-<p class="note" data-t="cropHelp">Arrastra el recuadro para moverlo, o sus esquinas para cambiar el tamaño. Lo que queda afuera se quita. También puedes dibujar uno nuevo.</p>
+<details class="more"><summary data-t="howWorks">¿Cómo funciona?</summary><p class="note" data-t="cropHelp">Arrastra el recuadro para moverlo, o sus esquinas para cambiar el tamaño. Lo que queda afuera se quita. También puedes dibujar uno nuevo.</p></details>
 <div class="trimfoot"><button class="link" id="cropAuto" data-t="cropAuto">Quitar bordes negros automáticamente</button><button class="link" id="cropReset" data-t="cropReset">Sin recorte</button></div>
-</div>
-</div>
-<div id="selbox" class="hidden">
-<div class="crophead"><div><h3 data-t="selTitle">Elegir a mano qué se queda (opcional)</h3><p class="note" style="margin:0" id="selSum"></p></div><button class="mini" id="selToggle" aria-expanded="false" aria-controls="selBody"></button></div>
-<div id="selBody" class="hidden">
-<div class="selbar"><div class="chips" id="selTools" role="group"><button class="chip" data-tool="1"><span class="dot" style="background:#28c86e"></span><span data-t="selKeep">Se queda</span></button><button class="chip" data-tool="0"><span class="dot" style="background:#e63c3c"></span><span data-t="selRemove">Se quita</span></button></div>
-<label class="selbrush"><span data-t="selBrushL">Pincel</span> <select id="selBrush"><option value="0.012" data-t="selThin">Fino</option><option value="0.025" selected data-t="selNormal">Normal</option><option value="0.05" data-t="selThick">Grueso</option></select></label></div>
-<div id="selFrameRow" class="hidden"><div class="selframe"><label class="lbl" for="selT" data-t="selFrameL">Cuadro</label><span id="selTLbl"></span></div><input type="range" id="selT"><p class="note" id="selKeysNote" style="margin:4px 0 0"></p></div>
-<div id="selStage"><canvas id="selCv" width="640" height="360"></canvas><p id="selStatus" class="hidden"></p></div>
-<p class="note" data-t="selHelp">Toca o pinta sobre lo que quieres conservar (verde) o quitar (rojo): la app encuentra la pieza entera. En GIFs y videos, marca un cuadro y la app lo sigue en los demás; si se equivoca en alguno, ve a ese cuadro y corrígelo.</p>
-<div class="selfoot"><button class="link" id="selUndo" data-t="selUndo">Deshacer</button><span><button class="ghost" id="selClear" data-t="selDiscard">Descartar</button><button class="go small" id="selDone" data-t="cropDone">Listo</button></span></div>
 </div>
 </div>
 <p id="readerr" class="warn hidden"></p>
@@ -346,8 +348,8 @@ footer p{margin:6px 0}
 
 <section class="step hidden" id="step2">
 <h2><span class="n">3</span><span data-t="s2b">Opciones</span></h2>
-<div class="favbox" id="favBox"><span class="lbl" data-t="favTitle">Mis ajustes</span><div class="chips" id="favs"></div><span class="note" style="margin:0" id="favEmpty" data-t="favEmpty">Guarda las opciones que más usas para repetirlas con un clic.</span>
-<button class="link" id="favSave" data-t="favSave">Guardar los ajustes actuales</button><span id="favForm" class="hidden"><input id="favName" maxlength="30" aria-label="Nombre"><button class="mini dark" id="favOk" data-t="save">Guardar</button></span></div>
+<details class="favbox moreopts" id="favBox"><summary data-t="favTitle">Mis ajustes</summary><div class="chips" id="favs"></div><span class="note" style="margin:0" id="favEmpty" data-t="favEmpty">Guarda las opciones que más usas para repetirlas con un clic.</span>
+<button class="link" id="favSave" data-t="favSave">Guardar los ajustes actuales</button><span id="favForm" class="hidden"><input id="favName" maxlength="30" aria-label="Nombre"><button class="mini dark" id="favOk" data-t="save">Guardar</button></span></details>
 <div id="cvBox" class="hidden" style="margin-bottom:18px">
 <span class="lbl" id="cvLbl"></span>
 <div class="chips" id="cvFmt" role="group"></div>
@@ -370,7 +372,7 @@ footer p{margin:6px 0}
 <button class="chip" data-q="media" aria-pressed="true"><span data-t="qM">Muy buena</span><small data-t="qMs">recomendada</small></button>
 <button class="chip" data-q="baja" aria-pressed="false"><span data-t="qB">Buena</span><small data-t="qBs">más liviana</small></button>
 </div>
-<p class="note" id="qHelp">Como hacen los que publican anime: se fija la calidad y el video usa solo los datos que cada escena necesita.</p>
+<details class="more"><summary data-t="howWorks">¿Cómo funciona?</summary><p class="note" id="qHelp">Como hacen los que publican anime: se fija la calidad y el video usa solo los datos que cada escena necesita.</p></details>
 </div>
 <div id="sbox">
 <span class="lbl" data-t="finalSize">Peso final</span>
@@ -400,8 +402,9 @@ footer p{margin:6px 0}
 <option value="auto" data-t="fmtAuto">Automático: el que menos pesa</option>
 <option value="avc" data-t="fmtAvc">Compatible con todo (H.264)</option>
 </select>
-<p class="note" data-t="fmtNote">Elige “Compatible con todo” si lo vas a mandar por WhatsApp o abrir en un televisor o celular antiguo.</p>
+<details class="more"><summary data-t="howWorks">¿Cómo funciona?</summary><p class="note" data-t="fmtNote">Elige “Compatible con todo” si lo vas a mandar por WhatsApp o abrir en un televisor o celular antiguo.</p></details>
 </div>
+<details class="moreopts"><summary data-t="moreOpts">Más opciones</summary>
 <div class="two">
 <div id="fpsWrap"><label class="lbl" for="fps" data-t="fps">Fluidez</label>
 <select id="fps"><option value="0" data-t="fpsOrig">Original</option><option value="30" data-t="fps30">30 cuadros/s</option><option value="24" data-t="fps24">24 cuadros/s</option><option value="15" data-t="fps15">15 cuadros/s</option></select></div>
@@ -409,6 +412,7 @@ footer p{margin:6px 0}
 <select id="rot"><option value="0" data-t="rot0">Sin girar</option><option value="90" data-t="rot90">90° a la derecha</option><option value="270" data-t="rot270">90° a la izquierda</option><option value="180" data-t="rot180">180°</option></select></div>
 </div>
 <label class="check" id="muteWrap"><input type="checkbox" id="mute"><span data-t="mute">Quitar el audio</span></label>
+</details>
 </div>
 <div id="gifopts" class="hidden">
 <label class="lbl" for="gmax" data-t="gmax">Tamaño máximo en píxeles</label>
@@ -420,26 +424,26 @@ footer p{margin:6px 0}
 <option value="160" data-t="g160">Hasta 160 px</option>
 <option value="128" data-t="g128">Hasta 128 px (emoji)</option>
 </select>
-<p class="note" data-t="gHelp">La app prueba combinaciones de tamaño, colores y cuadros, y se queda con la que mejor se ve sin pasarse del peso.</p>
+<details class="more"><summary data-t="howWorks">¿Cómo funciona?</summary><p class="note" data-t="gHelp">La app prueba combinaciones de tamaño, colores y cuadros, y se queda con la que mejor se ve sin pasarse del peso.</p></details>
 </div>
 <div id="imgcopts" class="hidden">
 <label class="lbl" for="imgFmt" data-t="format">Formato</label>
 <select id="imgFmt"><option value="webp" data-t="imgWebp">WebP (el más liviano)</option><option value="jpeg" data-t="imgJpg">JPG (se abre en todos lados)</option><option value="png" data-t="imgPng">PNG (sin pérdida, pesa más)</option></select>
 <label class="lbl" for="imgMax" style="margin-top:16px" data-t="imgMaxL">Tamaño máximo</label>
 <select id="imgMax"><option value="0" data-t="imgOrig">El original</option><option value="3840">3840 px (4K)</option><option value="1920">1920 px (Full HD)</option><option value="1280">1280 px</option><option value="800">800 px</option></select>
-<p class="note" data-t="imgHelp">Prueba varias calidades y se queda con la mejor que entra en el peso. Si no alcanza, achica la imagen.</p>
+<details class="more"><summary data-t="howWorks">¿Cómo funciona?</summary><p class="note" data-t="imgHelp">Prueba varias calidades y se queda con la mejor que entra en el peso. Si no alcanza, achica la imagen.</p></details>
 </div>
 </div>
 </div>
-<div id="fxBox" class="two extra">
+<details id="fxBox" class="moreopts extra"><summary data-t="fxMore">Velocidad y mejorar el audio</summary><div class="two">
 <div><label class="lbl" for="speed" data-t="speedL">Velocidad</label>
 <select id="speed"><option value="0.5" data-t="sp05">0.5× (cámara lenta)</option><option value="0.75">0.75×</option><option value="1" selected data-t="sp1">Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2" data-t="sp2">2× (el doble de rápido)</option></select></div>
 <div id="afxWrap"><label class="lbl" for="afx" data-t="afxL">Mejorar el audio</label>
 <select id="afx"><option value="none" data-t="afxNone">No tocar</option><option value="norm" data-t="afxNorm">Volumen parejo</option><option value="clean" data-t="afxClean">Volumen parejo y menos ruido</option></select></div>
-</div>
+</div></details>
 <div id="bgopts" class="two extra hidden">
-<div><label class="lbl" for="bgModel" data-t="bgModelL">Tipo de imagen</label>
-<select id="bgModel"><option value="bg" data-t="bgPhoto">Foto</option><option value="anime" data-t="bgAnime">Dibujo o anime</option></select></div>
+<div><label class="lbl" for="bgModel" data-t="bgHowL">Cómo quitarlo</label>
+<select id="bgModel"><option value="bg" data-t="bgAutoPhoto">Automático: es una foto</option><option value="anime" data-t="bgAutoAnime">Automático: es un dibujo o anime</option><option value="hand" data-t="bgHand">A mano: tú marcas qué se queda</option></select></div>
 <div><label class="lbl" for="bgFill" data-t="bgFillL">Fondo nuevo</label>
 <select id="bgFill"><option value="none" data-t="fillNone">Transparente (PNG)</option><option value="#ffffff" data-t="fillWhite">Blanco</option><option value="#000000" data-t="fillBlack">Negro</option><option value="custom" data-t="fillCustom">Otro color…</option></select>
 <input type="color" id="bgColor" value="#b8f5d0" class="hidden" aria-label="Color"></div>
@@ -447,7 +451,7 @@ footer p{margin:6px 0}
 <div id="upopts" class="extra hidden">
 <label class="lbl" for="upScale" data-t="upL">Agrandar</label>
 <select id="upScale" style="max-width:320px"><option value="2" data-t="up2">2 veces (recomendado)</option><option value="4" data-t="up4">4 veces</option></select>
-<p class="note" data-t="upHelp">La inteligencia artificial rellena los detalles: los bordes quedan nítidos en vez de borrosos. Sirve para fotos pequeñas, capturas y dibujos.</p>
+<details class="more"><summary data-t="howWorks">¿Cómo funciona?</summary><p class="note" data-t="upHelp">La inteligencia artificial rellena los detalles: los bordes quedan nítidos en vez de borrosos. Sirve para fotos pequeñas, capturas y dibujos.</p></details>
 </div>
 <div id="frameopts" class="two extra hidden">
 <div><label class="lbl" for="frMode" data-t="frModeL">Qué sacar</label>
@@ -460,17 +464,30 @@ footer p{margin:6px 0}
 <div id="stkopts" class="extra hidden">
 <div class="two">
 <div><label class="lbl" for="stkBg" data-t="stkBgL">Quitar el fondo</label>
-<select id="stkBg"><option value="no" data-t="stkBgNo">No (ya está recortado o no hace falta)</option><option value="bg" data-t="stkBgPhoto">Sí: es una foto</option><option value="anime" data-t="stkBgAnime">Sí: es un dibujo o anime</option></select></div>
+<select id="stkBg"><option value="no" data-t="stkBgNo">No (ya está recortado o no hace falta)</option><option value="bg" data-t="stkBgPhoto">Sí: es una foto</option><option value="anime" data-t="stkBgAnime">Sí: es un dibujo o anime</option><option value="hand" data-t="bgHand">A mano: tú marcas qué se queda</option></select></div>
 <div><label class="lbl" for="stkBorder" data-t="stkBorderL">Borde blanco</label>
 <select id="stkBorder"><option value="0" data-t="stkB0">Sin borde</option><option value="4" data-t="stkB4">Fino</option><option value="8" selected data-t="stkB8">Normal (como los de WhatsApp)</option><option value="14" data-t="stkB14">Grueso</option></select></div>
 </div>
-<div class="two extra">
+<details class="moreopts"><summary data-t="moreOpts">Más opciones</summary>
+<div class="two">
 <div><label class="lbl" for="stkFit" data-t="stkFitL">Encaje en el cuadrado</label>
 <select id="stkFit"><option value="fit" data-t="stkFitFit">Entero, sin cortar nada</option><option value="fill" data-t="stkFitFill">Llenar el cuadrado (corta lo que sobra)</option></select></div>
 <div><label class="lbl" for="stkQual" data-t="stkQualL">Calidad</label>
 <select id="stkQual"><option value="alta" data-t="stkQa">Alta</option><option value="media" selected data-t="stkQm">Media (recomendada)</option><option value="baja" data-t="stkQb">Baja (más liviano)</option></select></div>
 </div>
-<p class="note" data-t="stkHelp">Cada sticker sale como WhatsApp lo pide: WebP de 512×512 con fondo transparente, hasta 100 KB (fijos) o 500 KB y 10 s (animados). Si se pasa del peso, se baja la calidad o los cuadros por segundo solo lo necesario.</p>
+</details>
+<details class="more"><summary data-t="stkWhatT">¿Qué pide WhatsApp?</summary><p class="note" data-t="stkHelp">Cada sticker sale como WhatsApp lo pide: WebP de 512×512 con fondo transparente, hasta 100 KB (fijos) o 500 KB y 10 s (animados). Si se pasa del peso, se baja la calidad o los cuadros por segundo solo lo necesario.</p></details>
+</div>
+<div id="selbox" class="hidden">
+<div class="crophead"><div><h3 data-t="selTitle">Quitar el fondo a mano</h3><p class="note" style="margin:0" id="selSum"></p></div><button class="mini" id="selToggle" aria-expanded="false" aria-controls="selBody"></button></div>
+<div id="selBody" class="hidden">
+<div class="selbar"><div class="chips" id="selTools" role="group"><button class="chip" data-tool="1"><span class="dot" style="background:#28c86e"></span><span data-t="selKeep">Se queda</span></button><button class="chip" data-tool="0"><span class="dot" style="background:#e63c3c"></span><span data-t="selRemove">Se quita</span></button></div>
+<label class="selbrush"><span data-t="selBrushL">Pincel</span> <select id="selBrush"><option value="0.012" data-t="selThin">Fino</option><option value="0.025" selected data-t="selNormal">Normal</option><option value="0.05" data-t="selThick">Grueso</option></select></label></div>
+<div id="selFrameRow" class="hidden"><div class="selframe"><label class="lbl" for="selT" data-t="selFrameL">Cuadro</label><span id="selTLbl"></span></div><input type="range" id="selT"><p class="note" id="selKeysNote" style="margin:4px 0 0"></p></div>
+<div id="selStage"><canvas id="selCv" width="640" height="360"></canvas><p id="selStatus" class="hidden"></p></div>
+<details class="more"><summary data-t="howWorks">¿Cómo funciona?</summary><p class="note" data-t="selHelp">Toca o pinta sobre lo que quieres conservar (verde) o quitar (rojo): la app encuentra la pieza entera. En GIFs y videos, marca un cuadro y la app lo sigue en los demás; si se equivoca en alguno, ve a ese cuadro y corrígelo.</p></details>
+<div class="selfoot"><button class="link" id="selUndo" data-t="selUndo">Deshacer</button><span><button class="ghost" id="selClear" data-t="selDiscard">Descartar</button><button class="go small" id="selDone" data-t="cropDone">Listo</button></span></div>
+</div>
 </div>
 <p class="note hidden" id="aiNote"></p>
 <div id="aiModeBox" class="hidden" style="max-width:360px;margin-top:8px"><label class="lbl" for="aiMode" data-t="aiModeL">Velocidad de la IA</label>
@@ -565,7 +582,7 @@ footer p{margin:6px 0}
 </section>
 </main>
 <footer class="wrap">
-<p><span data-t="version">Versión</span> <span id="ver">4.2.1</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
+<p><span data-t="version">Versión</span> <span id="ver">4.3.0</span> · <span data-t="footOffline">Funciona sin internet una vez abierta.</span> · <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema o sugerir algo</a></p>
 <p><span data-t="credits">Hecho con</span> <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0) <span data-t="and">y</span> <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT), <a href="https://github.com/hoppergee/heic-to" target="_blank" rel="noopener">heic-to</a> / <a href="https://github.com/strukturag/libheif" target="_blank" rel="noopener">libheif</a> (LGPL-3.0), <a href="https://github.com/photopea/UTIF.js" target="_blank" rel="noopener">UTIF.js</a> (MIT), LAME (LGPL). <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> (MIT), <span data-t="models">modelos</span> <a href="https://github.com/xuebinqin/DIS" target="_blank" rel="noopener">IS-Net</a> (Apache-2.0, <span data-t="exportBy">exportado por</span> <a href="https://huggingface.co/imgly/isnet-general-onnx" target="_blank" rel="noopener">IMG.LY</a>), <a href="https://github.com/SkyTNT/anime-segmentation" target="_blank" rel="noopener">IS-Net anime</a> (Apache-2.0) <span data-t="and">y</span> <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN</a> (BSD-3). <span data-t="fonts">Letras Inter y Space Grotesk (OFL).</span> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
 </footer>
 

@@ -34,8 +34,9 @@ export function tier() {
 
 const MODELS = {
   samEnc: { url: new URL('./modelos/mobilesam-encoder.onnx', import.meta.url).href, size: 28157093, cache: true },
-  // el decodificador es liviano y con la tarjeta gráfica cierra la pestaña de Chrome: siempre con el procesador
-  samDec: { url: new URL('./modelos/sam-decoder.onnx', import.meta.url).href, size: 16501323, cache: true, cpu: true },
+  // el decodificador es liviano y con la tarjeta gráfica cierra la pestaña de Chrome: siempre con el procesador.
+  // Está preparado para Kuma a partir del original: da las cuatro máscaras posibles de cada pedido, en chico
+  samDec: { url: new URL('./modelos/sam-decoder2.onnx', import.meta.url).href, size: 8380098, cache: true, cpu: true, old: './modelos/sam-decoder.onnx' },
   bg: { url: new URL('./modelos/isnet-general.onnx', import.meta.url).href, size: 88152708, cache: true },
   anime: { url: new URL('./modelos/isnet-anime.onnx', import.meta.url).href, size: 88070593, cache: true },
   up: { url: new URL('./modelos/realesr-general-x4v3.onnx', import.meta.url).href, size: 4866396, cache: true }
@@ -51,7 +52,7 @@ async function hasGPU() {
 async function fetchModel(m, onProg) {
   let cache = null;
   if (m.cache && 'caches' in self) {
-    try { cache = await caches.open('compresor-modelos'); const hit = await cache.match(m.url); if (hit) { onProg && onProg(1); return new Uint8Array(await hit.arrayBuffer()); } } catch (e) { cache = null; }
+    try { cache = await caches.open('compresor-modelos'); if (m.old) await cache.delete(new URL(m.old, import.meta.url).href); const hit = await cache.match(m.url); if (hit) { onProg && onProg(1); return new Uint8Array(await hit.arrayBuffer()); } } catch (e) { cache = null; }
   }
   const res = await fetch(m.url);
   if (!res.ok) throw new Error('model-download ' + res.status);
@@ -111,12 +112,21 @@ const canvas = (w, h) => { const c = new OffscreenCanvas(w, h); return [c, c.get
 // ---- Quitar el fondo: devuelve una máscara (alfa 0–255) del tamaño de la imagen ----
 // kind: 'bg' (fotos, se estira a 1024×1024) o 'anime' (dibujos, se encuadra sin deformar)
 const S = 1024;
+// la parte de la imagen que se ve: si los bordes son transparentes (un sticker), el modelo confunde el marco con un objeto
+function seen(src, w, h) {
+  const n = 128, [, x] = canvas(n, n); x.drawImage(src, 0, 0, n, n);
+  const p = x.getImageData(0, 0, n, n).data; let x0 = n, y0 = n, x1 = -1, y1 = -1;
+  for (let y = 0, i = 3; y < n; y++) for (let u = 0; u < n; u++, i += 4) if (p[i] > 8) { if (u < x0) x0 = u; if (u > x1) x1 = u; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return [0, 0, w, h];
+  const a = Math.floor(x0 * w / n), b = Math.floor(y0 * h / n);
+  return [a, b, Math.max(1, Math.ceil((x1 + 1) * w / n) - a), Math.max(1, Math.ceil((y1 + 1) * h / n) - b)];
+}
 export async function bgMask(src, w, h, onProg, kind = 'bg') {
-  const s = (await session(kind, onProg)).ses;
+  const s = (await session(kind, onProg)).ses, [ax, ay, aw, ah] = seen(src, w, h);
   const [c, cx] = canvas(S, S);
   let dx = 0, dy = 0, dw = S, dh = S;
-  if (kind === 'anime') { const k = S / Math.max(w, h); dw = Math.round(w * k); dh = Math.round(h * k); dx = (S - dw) >> 1; dy = (S - dh) >> 1; }
-  cx.drawImage(src, dx, dy, dw, dh);
+  if (kind === 'anime') { const k = S / Math.max(aw, ah); dw = Math.max(1, Math.round(aw * k)); dh = Math.max(1, Math.round(ah * k)); dx = (S - dw) >> 1; dy = (S - dh) >> 1; }
+  cx.drawImage(src, ax, ay, aw, ah, dx, dy, dw, dh);
   const px = cx.getImageData(0, 0, S, S).data, N = S * S, data = new Float32Array(3 * N);
   const off = kind === 'anime' ? 0 : 0.5;
   for (let i = 0, p = 0; i < N; i++, p += 4) for (let k = 0; k < 3; k++) data[k * N + i] = px[p + k] / 255 - off;
@@ -125,26 +135,12 @@ export async function bgMask(src, w, h, onProg, kind = 'bg') {
   let mn = Infinity, mx = -Infinity; for (let i = 0; i < N; i++) { if (o[i] < mn) mn = o[i]; if (o[i] > mx) mx = o[i]; }
   const sc = kind === 'anime' ? 1 : (mx - mn > 1e-6 ? 1 / (mx - mn) : 1), base = kind === 'anime' ? 0 : mn;
   const [mc, mcx] = canvas(S, S), md = mcx.createImageData(S, S), m = md.data;
-  for (let i = 0, p = 0; i < N; i++, p += 4) { m[p] = m[p + 1] = m[p + 2] = 255; m[p + 3] = Math.max(0, Math.min(255, Math.round((o[i] - base) * sc * 255))); }
+  for (let i = 0, p = 0; i < N; i++, p += 4) { m[p] = m[p + 1] = m[p + 2] = 255; m[p + 3] = Math.max(0, Math.min(255, Math.round((o[i] - base) * sc * 277 - 11))); }   // lo casi invisible se borra y lo casi entero queda entero
   mcx.putImageData(md, 0, 0);
-  const [rc, rcx] = canvas(w, h); rcx.imageSmoothingQuality = 'high'; rcx.drawImage(mc, dx, dy, dw, dh, 0, 0, w, h);
+  const [rc, rcx] = canvas(w, h); rcx.imageSmoothingQuality = 'high'; rcx.drawImage(mc, dx, dy, dw, dh, ax, ay, aw, ah);
   const r = rcx.getImageData(0, 0, w, h).data, alpha = new Uint8ClampedArray(w * h);
   for (let i = 0, p = 3; i < alpha.length; i++, p += 4) alpha[i] = r[p];
   return alpha;
-}
-
-// Aplica la máscara: fondo transparente o de un color ('#rrggbb')
-export function applyMask(src, w, h, alpha, bg) {
-  const [c, cx] = canvas(w, h);
-  cx.drawImage(src, 0, 0, w, h);
-  const d = cx.getImageData(0, 0, w, h), p = d.data;
-  if (!bg) { for (let i = 0, q = 3; i < alpha.length; i++, q += 4) p[q] = Math.min(p[q], alpha[i]); }
-  else {
-    const br = parseInt(bg.slice(1, 3), 16), bgc = parseInt(bg.slice(3, 5), 16), bb = parseInt(bg.slice(5, 7), 16);
-    for (let i = 0, q = 0; i < alpha.length; i++, q += 4) { const a = alpha[i] / 255 * p[q + 3] / 255; p[q] = p[q] * a + br * (1 - a); p[q + 1] = p[q + 1] * a + bgc * (1 - a); p[q + 2] = p[q + 2] * a + bb * (1 - a); p[q + 3] = 255; }
-  }
-  cx.putImageData(d, 0, 0);
-  return c;
 }
 
 // ---- Mejorar la calidad: Real-ESRGAN ×4 por bloques (OS = 2 reduce cada bloque a la mitad) ----
@@ -191,10 +187,10 @@ export async function upscale(src, w, h, onProg, isCancelled, OS = 4, alpha = fa
   return oc;
 }
 
-// ---- Elegir a mano qué se queda: Segment Anything (MobileSAM). Un clic o un trazo marca una pieza
-// y el modelo encuentra toda la pieza. El codificador se corre una vez por imagen; cada clic es rápido.
+// ---- Elegir a mano qué se queda: Segment Anything (MobileSAM). Un toque marca una pieza y el modelo la encuentra
+// entera (las decisiones están en seleccion.js). El codificador se corre una vez por imagen; cada toque es rápido.
 export async function samReady(onProg) {
-  let a = 0, b = 0; const upd = () => onProg && onProg(Math.min(1, (a * 28 + b * 16.5) / 44.5));
+  let a = 0, b = 0; const upd = () => onProg && onProg(Math.min(1, (a * 28.2 + b * 8.4) / 36.6));
   await Promise.all([session('samEnc', p => { a = p; upd(); }), session('samDec', p => { b = p; upd(); })]);
 }
 export const SAM_SIDE = 1024;
@@ -209,50 +205,20 @@ export async function samEmbed(src, w, h) {
   // se guarda una copia: en segundo plano (celulares) ONNX se queda con los datos que recibe
   return { emb: { data: new Float32Array(e.data), dims: e.dims.slice() }, k, w, h };
 }
-// pts: [{x, y, l}] en píxeles de la imagen (l = 1 se queda, 0 se quita). prev: máscara anterior (para seguir
-// a un personaje de un cuadro al siguiente). Devuelve la probabilidad (0–1) del tamaño w×h y la máscara chica.
-export async function samMask(E, pts, prev) {
-  const s = (await session('samDec')).ses;
+// pts: [{x, y, l}] en píxeles de la imagen (l = 1 adentro, 0 afuera). low: una máscara anterior de 256×256, para partir
+// de ella. Devuelve cuatro máscaras de 256×256 seguidas (> 0 = la pieza; la primera es la que mejor cumple con todos los
+// puntos, las otras tres son la misma pieza en tres tamaños) y qué tan buena cree el modelo que es cada una.
+const EMPTY = new Float32Array(65536);
+export async function samMasks(E, pts, low) {
   const n = pts.length + 1, co = new Float32Array(n * 2), lb = new Float32Array(n);
   pts.forEach((p, i) => { co[i * 2] = p.x * E.k; co[i * 2 + 1] = p.y * E.k; lb[i] = p.l ? 1 : 0; });
   lb[n - 1] = -1;   // punto de relleno (como en el ejemplo oficial)
-  const feeds = {
+  const out = await run('samDec', {
     image_embeddings: new ort.Tensor('float32', E.emb.data.slice(), E.emb.dims),
     point_coords: new ort.Tensor('float32', co, [1, n, 2]),
     point_labels: new ort.Tensor('float32', lb, [1, n]),
-    mask_input: prev ? new ort.Tensor('float32', prev.data.slice(), prev.dims) : new ort.Tensor('float32', new Float32Array(256 * 256), [1, 1, 256, 256]),
-    has_mask_input: new ort.Tensor('float32', new Float32Array([prev ? 1 : 0]), [1]),
-    orig_im_size: new ort.Tensor('float32', new Float32Array([E.h, E.w]), [2])
-  };
-  const out = await run('samDec', feeds);
-  let m = out.masks.data; const N = E.w * E.h, prob = new Float32Array(N);
-  // firm: qué tan clara es la pieza (1 = bordes seguros). En zonas lisas (un cielo, una pared) el modelo duda y
-  // deja una trama de cuadritos del tamaño de su celda (1/64 del lado): se alisa con un promedio de ese ancho
-  let sure = 0, all = 0; for (let i = 0; i < N; i++) { if (m[i] > 1) sure++; if (m[i] > -1) all++; }
-  const firm = all ? sure / all : 0;
-  if (firm < 0.8) { const r = Math.max(1, Math.round(Math.max(E.w, E.h) / 128)); m = boxBlur(boxBlur(m, E.w, E.h, r), E.w, E.h, r); }
-  for (let i = 0; i < N; i++) prob[i] = 1 / (1 + Math.exp(-m[i]));
-  return { prob, firm, low: { data: new Float32Array(out.low_res_masks.data), dims: out.low_res_masks.dims.slice() } };
-}
-// promedio en una ventana (2r+1)² con imagen integral
-function boxBlur(a, w, h, r) {
-  const S = new Float64Array((w + 1) * (h + 1)), o = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += a[y * w + x]; S[(y + 1) * (w + 1) + x + 1] = S[y * (w + 1) + x + 1] + row; } }
-  for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1); for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1); o[y * w + x] = (S[y1 * (w + 1) + x1] - S[y0 * (w + 1) + x1] - S[y1 * (w + 1) + x0] + S[y0 * (w + 1) + x0]) / ((y1 - y0) * (x1 - x0)); } }
-  return o;
-}
-// Bordes finos: "filtro guiado" (la máscara sigue los bordes reales de la imagen en vez de quedar redondeada)
-export function refineMask(src, w, h, prob) {
-  const [c, cx] = canvas(w, h); cx.drawImage(src, 0, 0, w, h);
-  const px = cx.getImageData(0, 0, w, h).data, N = w * h, I = new Float32Array(N);
-  for (let i = 0, p = 0; i < N; i++, p += 4) I[i] = (px[p] * 0.299 + px[p + 1] * 0.587 + px[p + 2] * 0.114) / 255;
-  const r = Math.max(1, Math.round(Math.max(w, h) / 320)), eps = 1e-2;
-  const box = a => boxBlur(a, w, h, r);
-  const mI = box(I), mP = box(prob), II = new Float32Array(N), IP = new Float32Array(N);
-  for (let i = 0; i < N; i++) { II[i] = I[i] * I[i]; IP[i] = I[i] * prob[i]; }
-  const mII = box(II), mIP = box(IP), A = new Float32Array(N), B = new Float32Array(N);
-  for (let i = 0; i < N; i++) { const v = mII[i] - mI[i] * mI[i], cv = mIP[i] - mI[i] * mP[i]; A[i] = cv / (v + eps); B[i] = mP[i] - A[i] * mI[i]; }
-  const mA = box(A), mB = box(B), out = new Uint8ClampedArray(N);
-  for (let i = 0; i < N; i++) { const q = mA[i] * I[i] + mB[i], t = Math.min(1, Math.max(0, (q - 0.38) / 0.24)); out[i] = Math.round(t * t * (3 - 2 * t) * 255); }
-  return out;
+    mask_input: new ort.Tensor('float32', (low || EMPTY).slice(), [1, 1, 256, 256]),
+    has_mask_input: new ort.Tensor('float32', new Float32Array([low ? 1 : 0]), [1])
+  });
+  return { m: new Float32Array(out.masks.data), iou: Array.from(out.iou.data) };
 }

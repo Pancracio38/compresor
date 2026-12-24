@@ -1,7 +1,7 @@
 // Primero intenta internet (así siempre llega la última versión); si no hay señal, usa lo guardado.
 // Al publicar: el número de versión va igual aquí y en index.html (?v=…).
-const CACHE = 'compresor', V = '?v=5.2.0';
-const BASE = ['./', './index.html', './estilo.css' + V, './i18n.js' + V, './app.js' + V, './ai.js' + V, './mediabunny.js', './gifenc.js', './manifest.json',
+const CACHE = 'compresor', V = '?v=5.3.0';
+const BASE = ['./', './index.html', './estilo.css' + V, './i18n.js' + V, './app.js' + V, './ai.js' + V, './seleccion.js' + V, './avif.js' + V, './mediabunny.js', './gifenc.js', './manifest.json',
   './fuentes/Fredoka.woff2', './fuentes/Nunito.woff2', './marca/oso.webp', './marca/letras.webp', './marca/cara.webp',
   './favicon.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {

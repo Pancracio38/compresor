@@ -19,6 +19,11 @@ const even = n => Math.max(2, Math.round(n / 2) * 2);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const tick = () => new Promise(r => setTimeout(r, 0));
 const baseName = n => n.replace(/\.[^.]+$/, '');
+// Con qué nombre sale. Al seguir editando un resultado se parte del nombre del primer archivo (it.file.base), para no juntar
+// «editado - comprimido - …», y no se repite el nombre de ningún paso anterior (it.file.past)
+const nameOf = it => it.file.base || baseName(it.file.name);
+const usedName = (it, n) => [it.file.name, ...(it.file.past || [])].some(x => x.toLowerCase() === n.toLowerCase());
+const outName = (it, suf, ext) => { for (let i = 1; ; i++) { const n = nameOf(it) + suf + (i > 1 ? ' ' + i : '') + '.' + ext; if (!usedName(it, n)) return n; } };
 const mkInput = f => new M.Input({ source: new M.BlobSource(f), formats: M.ALL_FORMATS });
 
 // Solo reemplaza el contenido si cambió (así un clic no se pierde cuando algo se vuelve a dibujar)
@@ -27,7 +32,7 @@ const setHTML = (el, html) => { if (el._html !== html) { el._html = html; el.inn
 // ---------- estado ----------
 let items = [], sel = null, uid = 0, busy = false, cancelled = false, conv = null, sampConv = null, wake = null, lock = Promise.resolve();
 const CV0 = { video: 'mp4', audio: 'mp3', img: 'jpg', gif: 'mp4' };
-const opt = { vmode: 'q', qual: 'media', vt: { v: 300, u: 'MB' }, gt: { v: 10, u: '%' }, imt: { v: 500, u: 'KB' }, cv: { ...CV0 }, af: 'mp3' };
+const opt = { vmode: 'q', qual: 'media', vt: { v: 300, u: 'MB' }, gt: { v: 10, u: '%' }, imt: { v: 500, u: 'KB' }, cv: { ...CV0 }, af: 'mp3', vf: { c: 'auto', e: 'same' } };
 // El modo elegido en el panel (null = inicio); cada tipo de archivo tiene su trabajo para ese modo
 let goal = null;
 const GOALS = {
@@ -62,45 +67,56 @@ const icon = g => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[g]}</svg>`
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const XICON = svg('m6 6 12 12M18 6 6 18'), UPICON = svg('m5 15 7-7 7 7'), DOWNICON = svg('m5 9 7 7 7-7'), TOICON = svg('M4 12h15M13 6l6 6-6 6');
 // a qué modo pertenece cada trabajo del historial
-const JOB_GOAL = { compress: 'compress', img: 'compress', acomp: 'compress', gif: 'gif', audio: 'audio', frames: 'frames', bg: 'bg', gifbg: 'bg', up: 'up', vup: 'up', gifup: 'up', merge: 'merge', vconv: 'convert', gconv: 'convert', iconv: 'convert', pdf: 'convert', iedit: 'edit', gedit: 'edit', edit: 'edit', stk: 'sticker' };
+const JOB_GOAL = { compress: 'compress', img: 'compress', acomp: 'compress', gif: 'gif', audio: 'audio', frames: 'frames', bg: 'bg', gifbg: 'bg', up: 'up', vup: 'up', gifup: 'up', merge: 'merge', vconv: 'convert', gconv: 'convert', ganim: 'convert', iconv: 'convert', pdf: 'convert', iedit: 'edit', gedit: 'edit', edit: 'edit', stk: 'sticker' };
 const AUDIO_OUT = ['mp3', 'm4a', 'wav', 'ogg', 'flac'];
-const STILL_OUT = ['png', 'jpg', 'webp'];
+const STILL_OUT = ['png', 'jpg'], ANIM_OUT = ['gif', 'webp', 'avif'];
 const CHIPS = {
   video: [[10, 'MB', 'chipDiscord'], [25, 'MB', 'chipMail'], [50, 'MB', ''], [100, 'MB', ''], [300, 'MB', ''], [50, '%', 'chipOrig']],
   gif: [[256, 'KB', 'chipEmoji'], [512, 'KB', 'chipSticker'], [1, 'MB', ''], [2, 'MB', ''], [5, 'MB', ''], [8, 'MB', 'chipProfile'], [10, '%', 'chipOrig']],
   img: [[100, 'KB', 'chipWeb'], [200, 'KB', ''], [500, 'KB', ''], [1, 'MB', ''], [2, 'MB', ''], [50, '%', 'chipOrig']]
 };
-// compress | edit(=compress) | gif | gifbg | gedit | audio | acomp | frames | vconv | gconv | bg | up | img | iconv | iedit | null (no aplica)
+// compress | edit(=compress) | gif | gifbg | gedit | ganim | audio | acomp | frames | vconv | gconv | bg | up | img | iconv | iedit | null (no aplica)
 function jobOf(it) {
   if (!it || !it.kind || !goal) return null;
   let j = GOALS[goal][it.kind] || null;
-  if (j === 'vconv') { const f = opt.cv.video; j = f === 'gif' ? 'gif' : AUDIO_OUT.includes(f) ? 'audio' : 'vconv'; }
-  if (j === 'gconv' && STILL_OUT.includes(opt.cv.gif)) j = 'iconv';
+  if (j === 'vconv') { const f = opt.cv.video; j = ANIM_OUT.includes(f) ? 'gif' : AUDIO_OUT.includes(f) ? 'audio' : 'vconv'; }
+  if (j === 'gconv') { const f = opt.cv.gif; j = STILL_OUT.includes(f) ? 'iconv' : ANIM_OUT.includes(f) ? 'ganim' : 'gconv'; }
   return j;
 }
 // el resultado se llama "comprimido" solo cuando la tarea fue comprimir
 const COMP_JOBS = ['compress', 'img', 'acomp'];
 const isComp = it => !!it && (COMP_JOBS.includes(jobOf(it)) || (jobOf(it) === 'gif' && it.kind === 'gif')) && goal !== 'edit' && goal !== 'merge';
 const resLbl = it => T(isComp(it) ? 'result' : 'resultGen');
-const gifJob = it => ['gif', 'gifbg', 'gedit'].includes(jobOf(it));
+const gifJob = it => ['gif', 'gifbg', 'gedit', 'ganim'].includes(jobOf(it));
+// En qué sale una imagen animada: al convertir, lo que se eligió; si no, lo mismo que traía (GIF, WebP o AVIF)
+const animFmt = it => { const f = goal === 'convert' ? opt.cv[it.kind] : it.kind === 'gif' && it.info ? it.info.type.slice(6) : 'gif'; return f === 'avif' && canAvif === false && goal !== 'convert' ? 'webp' : f; };
+const FMT_LBL = { webp: 'WebP', webm: 'WebM' }, fmtUp = f => FMT_LBL[f] || f.toUpperCase();
 const tgtKey = it => gifJob(it) ? 'gt' : jobOf(it) === 'img' ? 'imt' : 'vt';
 const tgtOf = it => opt[tgtKey(it)];
-const targetBytes = it => { if (jobOf(it) === 'gedit') return Math.max(it.file.size, 200 * KiB); const g = tgtOf(it); return g.u === '%' ? it.file.size * g.v / 100 : g.v * (g.u === 'MB' ? MiB : KiB); };
+// al editar, quitar el fondo o convertir manda la calidad: el tope es solo para que el peso no se dispare
+const targetBytes = it => { const j = jobOf(it); if (j === 'ganim') return Infinity; if (j === 'gedit' || j === 'gifbg') return Math.max(it.file.size * 1.25, 500 * KiB); const g = tgtOf(it); return g.u === '%' ? it.file.size * g.v / 100 : g.v * (g.u === 'MB' ? MiB : KiB); };
 const SPEED_JOBS = ['compress', 'gif', 'audio', 'gifbg', 'gedit', 'acomp'];
 const spdOf = it => SPEED_JOBS.includes(jobOf(it)) ? (+$('speed').value || 1) : 1;
 // En "Recortar y editar" se guarda con la calidad más alta y la resolución original
 const VM = () => goal === 'edit' ? 'q' : opt.vmode;
 const QL = () => goal === 'edit' ? 'alta' : opt.qual;
 const RES = () => goal === 'edit' ? 'orig' : $('res').value;
+// «Formato» de un video: cada modo recuerda el suyo (al editar, igual que el original; al comprimir, el más liviano)
+const vfKey = () => goal === 'edit' ? 'e' : 'c';
+const VF = () => { const v = opt.vf[vfKey()]; return goal === 'merge' && v === 'same' ? 'auto' : v; };
 const CROP_JOBS = ['compress', 'gif', 'gifbg', 'gedit', 'frames', 'bg', 'up', 'img', 'iedit', 'stk', 'vup', 'gifup'];
-const TRIM_JOBS = ['compress', 'gif', 'audio', 'acomp', 'frames', 'vconv', 'stk', 'vup', 'gedit', 'gifbg', 'gifup', 'gconv'];
+const TRIM_JOBS = ['compress', 'gif', 'audio', 'acomp', 'frames', 'vconv', 'stk', 'vup', 'gedit', 'gifbg', 'gifup', 'gconv', 'ganim'];
 const cropOn = it => CROP_JOBS.includes(jobOf(it));
+// el giro de cada archivo: 0, 90, 180 o 270, en sentido horario
+const rotOn = it => ['compress', 'gif', 'iedit', 'gedit'].includes(jobOf(it));
+const rotOf = it => rotOn(it) && it.rot || 0;
 const trimOn = it => TRIM_JOBS.includes(jobOf(it)) || oneOf(it);
 const ctxOf = it => {
   const I = it.info || {}, gif = it.kind === 'gif' && !!it.info, D = gif ? lenOf(it) : I.dur || 0, e = gif ? 0.001 : 0.05;
   const cr = cropOn(it) ? it.crop || null : null, one = oneOf(it) && !!it.trim, tr = !one && trimOn(it) ? it.trim || null : null;
-  return { file: it.file, info: gif && tr ? gifCut(it.info, tr) : it.info, a: one ? posOf(it) : tr ? tr.a : 0, b: tr ? tr.b : D, get dur() { return Math.max(gif ? 0.02 : 0.1, this.b - this.a); }, trimmed: !!tr && (tr.a > e || tr.b < D - e), crop: cr, w: cr ? cr.w : I.w, h: cr ? cr.h : I.h, spd: spdOf(it) };
+  return { file: it.file, info: gif && tr ? gifCut(it.info, tr) : it.info, a: one ? posOf(it) : tr ? tr.a : 0, b: tr ? tr.b : D, get dur() { return Math.max(gif ? 0.02 : 0.1, this.b - this.a); }, trimmed: !!tr && (tr.a > e || tr.b < D - e), crop: cr, w: cr ? cr.w : I.w, h: cr ? cr.h : I.h, rot: rotOf(it), spd: spdOf(it) };
 };
+const wh = X => X.rot % 180 ? [X.h, X.w] : [X.w, X.h];   // las medidas ya girado
 const cropOpt = c => ({ left: c.x, top: c.y, width: c.w, height: c.h });
 const mergeOn = () => goal === 'merge' && items.filter(x => x.kind === 'video' && !broken(x)).length > 1;
 const pdfOn = () => goal === 'convert' && opt.cv.img === 'pdf' && $('pdfOne').checked && items.filter(x => x.kind === 'img' && !broken(x)).length > 1;
@@ -109,6 +125,8 @@ const libs = {};
 const loadScript = src => libs[src] || (libs[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete libs[src]; rej(new Error(T('libFailed'))); }; document.head.appendChild(s); }));
 let aiP = null;
 const VQ = new URL(document.currentScript.src).search;   // el mismo ?v=… con el que se pidió app.js
+let avP = null;
+const loadAvif = () => avP || (avP = import('./avif.js' + VQ).catch(e => { avP = null; throw e; }));
 const loadAI = () => aiP || (aiP = import('./ai.js' + VQ).catch(e => { aiP = null; throw e; }));
 const store = {
   get: k => { try { return JSON.parse(localStorage.getItem('compresor.' + k)); } catch (e) { return null; } },
@@ -170,12 +188,12 @@ const SEGS = [...document.querySelectorAll('select[data-seg]')].map(s => {
   const g = document.createElement('div');
   g.className = ('seg ' + s.dataset.seg).trim(); g.dataset.for = s.id; g.setAttribute('role', 'group');
   s.hidden = true; s.after(g);
-  g.addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy || s.value === b.dataset.v) return; s.value = b.dataset.v; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  g.addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; if (s.value === b.dataset.v) { if (b.dataset.v === 'hand' && !selOpen()) $('selToggle').click(); return; } s.value = b.dataset.v; s.dispatchEvent(new Event('change', { bubbles: true })); });
   return { s, g };
 });
 function paintSegs() {
   for (const { s, g } of SEGS) {
-    setHTML(g, [...s.options].map(o => `<button type="button" class="chip" data-v="${esc(o.value)}">${esc(/^\d\.\d/.test(o.text) ? dec(o.text) : o.text)}</button>`).join(''));
+    setHTML(g, [...s.options].filter(o => !o.hidden).map(o => `<button type="button" class="chip" data-v="${esc(o.value)}">${esc(/^\d\.\d/.test(o.text) ? dec(o.text) : o.text)}</button>`).join(''));
     for (const b of g.children) b.setAttribute('aria-pressed', b.dataset.v === s.value);
     const l = g.closest('.opt').querySelector('.lbl'); if (l) g.setAttribute('aria-label', l.textContent);
   }
@@ -227,12 +245,16 @@ function nav(g, push = true) {
   scrollTo(0, 0);
   return true;
 }
+// ventanas: historial, preguntas, instalar (se cierran con la X, tocando afuera, con Esc o con «atrás»)
+const openDlg = id => { const d = $(id); tipHide(); if (!d.open) d.showModal ? d.showModal() : d.setAttribute('open', ''); d.scrollTop = 0; };
+const shutDlg = d => d.close ? d.close() : d.removeAttribute('open');
+document.querySelectorAll('.dlg').forEach(d => d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-shut]')) shutDlg(d); }));
 addEventListener('popstate', () => { const g = goalOf(location.hash); if (g !== goal && !nav(g, false)) history.pushState(null, '', urlOf(goal)); });
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-g],a[data-home],[data-open]');
   if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
   e.preventDefault();
-  if (a.dataset.open) { closeMenu(); const d = $(a.dataset.open); d.open = true; d.querySelector('summary').focus({ preventScroll: true }); goTo(d.id); return; }
+  if (a.dataset.open) { closeMenu(); return openDlg(a.dataset.open); }
   if (nav(a.dataset.g || null) && !a.closest('#nav')) $('main').focus({ preventScroll: true });
 });
 
@@ -264,15 +286,13 @@ function instSteps() {
 async function instalar() {
   if (deferred) { deferred.prompt(); try { await deferred.userChoice; } catch (e) {} deferred = null; paintInst(); return; }
   setHTML($('instSteps'), instSteps().map(k => `<li>${esc(T(k))}</li>`).join(''));
-  $('instDlg').showModal ? $('instDlg').showModal() : $('instDlg').setAttribute('open', '');
+  openDlg('instDlg');
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; paintInst(); });
 window.addEventListener('appinstalled', () => { deferred = null; store.set('instLater', Date.now() + 3650 * 864e5); paintInst(); });
 $('install').addEventListener('click', instalar);
 $('instGo').addEventListener('click', instalar);
 $('instNo').addEventListener('click', () => { store.set('instLater', Date.now() + 7 * 864e5); paintInst(); });
-$('instOk').addEventListener('click', () => $('instDlg').close ? $('instDlg').close() : $('instDlg').removeAttribute('open'));
-$('instDlg').addEventListener('click', e => { if (e.target === $('instDlg')) $('instDlg').close(); });
 paintInst();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -297,14 +317,16 @@ document.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefa
 // pegar un archivo con Ctrl+V
 document.addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length && !busy) addFiles(fs); });
 
-// WebP animado (como los stickers de WhatsApp): se trata igual que un GIF
-async function isAnimWebp(f) {
-  try { const h = new Uint8Array(await f.slice(0, 21).arrayBuffer()), s = String.fromCharCode(...h); return s.startsWith('RIFF') && s.slice(8, 16) === 'WEBPVP8X' && (h[20] & 2) !== 0; } catch (e) { return false; }
-}
-async function isGif(f) {
-  if (/\.gif$/i.test(f.name) || f.type === 'image/gif') return true;
-  try { const h = new Uint8Array(await f.slice(0, 6).arrayBuffer()); if (String.fromCharCode(...h).startsWith('GIF8')) return true; } catch (e) { return false; }
-  return isAnimWebp(f);
+// ¿Es una imagen animada? GIF, WebP (como los stickers de WhatsApp) o AVIF: las tres se tratan igual. Devuelve su tipo, o null
+async function animType(f) {
+  const gif = /\.gif$/i.test(f.name) || f.type === 'image/gif' ? 'image/gif' : null;
+  try {
+    const h = new Uint8Array(await f.slice(0, 64).arrayBuffer()), s = String.fromCharCode(...h);
+    if (s.startsWith('GIF8')) return 'image/gif';
+    if (s.startsWith('RIFF') && s.slice(8, 16) === 'WEBPVP8X' && h[20] & 2) return 'image/webp';
+    if (s.slice(4, 8) === 'ftyp' && s.slice(8, h[2] * 256 + h[3]).includes('avis')) return 'image/avif';
+  } catch (e) {}
+  return gif;
 }
 
 const IMG_RE = /\.(png|jpe?g|jfif|pjpeg|webp|bmp|avif|heic|heif|hif|tiff?|svg|ico|cur)$/i;
@@ -317,7 +339,7 @@ function fmtLabel(f) {
   return m[k] || k.toUpperCase();
 }
 async function kindOf(f) {
-  if (await isGif(f)) return 'gif';
+  if (await animType(f)) return 'gif';
   if ((f.type && f.type.startsWith('image/')) || IMG_RE.test(f.name)) return 'img';
   if ((f.type && f.type.startsWith('audio/')) || AUD_RE.test(f.name)) return 'audio';
   return 'video';
@@ -506,7 +528,7 @@ function autoTools() {
   show('trimBody', free && (EDIT_GOALS.includes(goal) || !!(X && X.trimmed)));
   show('cropBody', free && goal === 'edit' && !!it && (it.kind === 'img' || (it.kind === 'gif' && !(it.info && it.info.n > 2))));   // lo que no dura, solo se recorta
 }
-function choose(it) { sel = it; selGen++; selView = null; show('selBody', !!it && handMode(it) && !hasMarks(it)); autoTools(); render(); redraw(); }
+function choose(it) { sel = it; selView = null; show('selBody', !!it && handMode(it) && !hasMarks(it) && !SMALL.matches); autoTools(); render(); redraw(); }
 $('queue').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const it = items.find(x => x.id === +b.dataset.id); if (!it) return;
@@ -568,7 +590,7 @@ function setGoal(g) {
   items.forEach(x => { stkTrim(x); x.held = false; });
   if (g === 'gif' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
   $('moreBox').open = g === 'edit';
-  selGen++; selView = null; show('selBody', !!sel && handMode(sel) && !hasMarks(sel));
+  selView = null; show('selBody', !!sel && handMode(sel) && !hasMarks(sel) && !SMALL.matches);
   if (was && sum) sums[was] = sum;
   hideResult(); autoTools();
   render(); redraw();
@@ -586,37 +608,36 @@ function renderHome() {
   const list = ok.length ? GOAL_LIST.filter(g => ok.some(x => GOALS[g][x.kind])) : ask ? [] : GOAL_LIST;
   $('home').classList.toggle('ask', ask);
   show('hero', !ask); show('how', !ask); show('homeClear', ask);
-  $('goalAsk').textContent = !ask ? T('askAny') : !ok.length ? T('askRead') : ok.length > 1 ? T('askN', { n: ok.length }) : T('ask_' + ok[0].kind);
+  $('goalAsk').textContent = !ask ? T('askAny') : !ok.length ? T('askRead') : ok.length > 1 ? T('askN', { n: ok.length }) : T('ask_' + (ok[0].kind === 'gif' && ok[0].info && ok[0].info.fmt !== 'GIF' ? 'anim' : ok[0].kind));
   $('askName').textContent = ask && ok.length === 1 ? ok[0].file.name : '';
   const pic = ask && ok.length === 1 && ok[0].thumb; show('askPic', !!pic); if (pic && $('askPic').src !== pic) $('askPic').src = pic;
   $('homeErr').textContent = bad ? `${bad.file.name}: ${bad.err}` : ''; show('homeErr', !!bad);
   setHTML($('goals'), list.map(g => `<a class="goal" href="#${HASH[g]}" data-g="${g}"><span class="gicon">${icon(g)}</span><span><b>${esc(T('g_' + g))}</b><small>${esc(T('gs_' + g))}</small></span></a>`).join(''));
 }
 // Formatos a los que se puede convertir cada tipo de archivo
-let canAvif = false, canFlac = false;
-(async () => {
-  try { canAvif = (await new OffscreenCanvas(2, 2).convertToBlob({ type: 'image/avif' })).type === 'image/avif'; } catch (e) {}
-  try { canFlac = !!M && await M.canEncodeAudio('flac'); } catch (e) {}
-  if (canAvif || canFlac) render();
-})();
+let canAvif = null, canFlac = false;   // canAvif: null mientras no se sabe
+(async () => { try { canFlac = !!M && await M.canEncodeAudio('flac'); } catch (e) {} if (canFlac) render(); })();
+setTimeout(async () => { try { canAvif = CAN_GIFDEC && typeof VideoEncoder !== 'undefined' && await (await loadAvif()).canEncode(); } catch (e) { canAvif = false; } if (!canAvif) render(); }, 700);
+const avifNo = it => canAvif === false && ((['iconv', 'ganim', 'gif'].includes(jobOf(it)) && goal === 'convert' && opt.cv[it.kind] === 'avif') || (jobOf(it) === 'img' && $('imgFmt').value === 'avif'));
 function convList(kind) {
   if (goal === 'audio' || kind === 'audio') return [['mp3', 'cvMp3'], ['m4a', 'cvM4a'], ['wav', 'cvWav'], ['ogg', 'cvOgg']].concat(canFlac ? [['flac', 'cvFlac']] : []);
-  if (kind === 'video') return [['mp4', 'cvMp4'], ['mov', 'cvMov'], ['mkv', 'cvMkv'], ['webm', 'cvWebm'], ['gif', 'cvGif'], ['mp3', 'cvToMp3'], ['m4a', 'cvToM4a'], ['wav', 'cvToWav'], ['ogg', 'cvToOgg']];
-  if (kind === 'gif') return [['mp4', 'cvGifMp4'], ['webm', 'cvGifWebm'], ['png', 'cvFirst'], ['jpg', 'cvFirst'], ['webp', 'cvFirst']];
-  return [['jpg', 'cvJpg'], ['png', 'cvPng'], ['webp', 'cvWebp']].concat(canAvif ? [['avif', 'cvAvif']] : [], [['gif', 'cvGifImg'], ['bmp', 'cvBmp'], ['ico', 'cvIco'], ['pdf', 'cvPdf']]);
+  if (kind === 'video') return [['mp4', 'cvMp4'], ['mov', 'cvMov'], ['mkv', 'cvMkv'], ['webm', 'cvWebm'], ['gif', 'cvGif'], ['webp', 'cvAnWebp'], ['avif', 'cvAnAvif'], ['mp3', 'cvToMp3'], ['m4a', 'cvToM4a'], ['wav', 'cvToWav'], ['ogg', 'cvToOgg']];
+  if (kind === 'gif') return [['mp4', 'cvGifMp4'], ['webm', 'cvGifWebm'], ['gif', 'cvGif'], ['webp', 'cvAnWebp'], ['avif', 'cvAnAvif'], ['png', 'cvFirst'], ['jpg', 'cvFirst']];
+  return [['jpg', 'cvJpg'], ['png', 'cvPng'], ['webp', 'cvWebp'], ['avif', 'cvAvif'], ['gif', 'cvGifImg'], ['bmp', 'cvBmp'], ['ico', 'cvIco'], ['pdf', 'cvPdf']];
 }
 const curFmt = kind => goal === 'audio' ? opt.af : opt.cv[kind];
 $('cvFmt').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b || busy || !sel || !sel.kind) return;
   if (goal === 'audio') opt.af = b.dataset.f; else opt.cv[sel.kind] = b.dataset.f;
   if (sel.kind === 'gif') autoTools();   // a video se corta; a foto se elige un cuadro
-  if (b.dataset.f === 'gif' && sel.kind === 'video' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
+  if (ANIM_OUT.includes(b.dataset.f) && sel.kind === 'video' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
   render(); refreshEstimate(); drawStage();
 });
 $('vmode').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; opt.vmode = b.dataset.m; render(); refreshEstimate(); });
 $('quals').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; opt.qual = b.dataset.q; render(); refreshEstimate(); });
-['res', 'vfmt', 'fps', 'rot', 'mute', 'speed', 'afx'].forEach(id => $(id).addEventListener('change', () => { render(); refreshEstimate(); }));
-['stkBg', 'bgModel'].forEach(id => $(id).addEventListener('change', () => { const hand = $(id).value === 'hand'; show('selBody', hand); autoTools(); if (hand) goTo('selbox', 'nearest'); }));
+$('vfmt').addEventListener('change', () => { opt.vf[vfKey()] = $('vfmt').value; });
+['res', 'vfmt', 'fps', 'mute', 'speed', 'afx'].forEach(id => $(id).addEventListener('change', () => { render(); refreshEstimate(); }));
+['stkBg', 'bgModel'].forEach(id => $(id).addEventListener('change', () => { const hand = $(id).value === 'hand'; show('selBody', hand); autoTools(); if (hand && !SMALL.matches) goTo('selbox', 'nearest'); }));
 ['gmax', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'pdfOne', 'stkBg', 'stkBorder', 'stkFit', 'stkQual'].forEach(id => $(id).addEventListener('change', () => { render(); drawStage(); }));
 
 const readyX = x => (x.st === 'ready' || x.st === 'cancel') && !!jobOf(x);
@@ -652,13 +673,15 @@ function render() {
 
   // ----- 2 · opciones -----
   show('step2', ok && !it.restored); show('n2', !stk); show('stkInfo', stk);
-  const comp = kind === 'video' && job === 'compress', g = gifJob(it) && job !== 'gedit', audio = job === 'audio', acomp = job === 'acomp', frames = job === 'frames';
+  const comp = kind === 'video' && job === 'compress', g = job === 'gif', audio = job === 'audio', acomp = job === 'acomp', frames = job === 'frames';
   const bg = job === 'bg' || job === 'gifbg', up = ['up', 'vup', 'gifup'].includes(job), imgc = job === 'img', q = opt.vmode === 'q';
   pressGroup('vmode', 'm', opt.vmode); pressGroup('quals', 'q', opt.qual);
   show('vmodeBox', comp && !edit);
   show('qbox', (comp && !edit && q) || acomp); $('qHelp').textContent = T(acomp ? 'qHelpAudio' : 'qHelp');
   show('sbox', g || imgc || (comp && !edit && !q));
-  show('vidopts', comp); show('resWrap', !edit); show('gifopts', g); show('imgcopts', imgc);
+  show('vidopts', comp); show('resWrap', !edit); $('vfmt').value = VF(); $('vfmt').options[0].hidden = goal === 'merge';
+  if (comp) $('vfmtNote').textContent = VF() !== 'same' ? T(VF() === 'auto' ? 'vfAuto' : 'vfAvc') : !ok ? '' : boxOf(ctxOf(it)).ext === it.info.box ? T('vfSame', { f: fmtUp(it.info.box) }) : T('vfSameNo', { f: it.info.fmt || T('kindVideo') });
+  const noAv = [...$('imgFmt').options].find(o => o.value === 'avif'); noAv.hidden = canAvif === false; if (canAvif === false && $('imgFmt').value === 'avif') $('imgFmt').value = 'webp'; show('gifopts', g); show('imgcopts', imgc);
   show('optRow', comp || g || imgc || acomp);
   show('bgopts', bg); show('bgColor', $('bgFill').value === 'custom');
   show('upopts', up); show('frameopts', frames); show('frEveryWrap', $('frMode').value === 'many'); show('stkopts', job === 'stk');
@@ -668,18 +691,18 @@ function render() {
   const cv = ok && (goal === 'convert' || goal === 'audio');
   show('cvBox', cv);
   if (cv) {
-    const same = kind === 'img' ? new Set(items.filter(x => x.kind === 'img' && x.info).map(x => String(x.info.fmt).toLowerCase())) : new Set();
+    const same = kind === 'img' || kind === 'gif' ? new Set(items.filter(x => x.kind === kind && x.info).map(x => String(x.info.fmt).toLowerCase())) : new Set();
     const list = convList(kind).filter(([f]) => !(same.size === 1 && same.has(f))), cur = curFmt(kind);   // convertirla a lo que ya es no haría nada
     if (!list.some(([f]) => f === cur)) { if (goal === 'audio') opt.af = list[0][0]; else opt.cv[kind] = list[0][0]; }
-    $('cvLbl').textContent = goal === 'audio' ? T('cvAudioLbl') : T('cvLbl', { f: it.info.fmt || (kind === 'gif' ? 'GIF' : T('kind_' + kind)) });
-    setHTML($('cvFmt'), list.map(([f]) => `<button class="chip" data-f="${f}">${f === 'webm' ? 'WebM' : f === 'webp' ? 'WebP' : f.toUpperCase()}</button>`).join(''));
+    $('cvLbl').textContent = goal === 'audio' ? T('cvAudioLbl') : T('cvLbl', { f: it.info.fmt || T('kind_' + kind) });
+    setHTML($('cvFmt'), list.map(([f]) => `<button class="chip" data-f="${f}">${fmtUp(f)}</button>`).join(''));
     pressGroup('cvFmt', 'f', curFmt(kind));
     const hk = (list.find(([f]) => f === curFmt(kind)) || [])[1];
     $('cvNote').textContent = hk ? T(hk) : '';
   }
   show('pdfOneBox', goal === 'convert' && opt.cv.img === 'pdf' && items.filter(x => x.kind === 'img' && !broken(x)).length > 1);
   // más opciones: solo las que valen para este trabajo; en "Recortar y editar" van a la vista
-  show('rotWrap', comp || job === 'iedit'); show('speedWrap', SPEED_JOBS.includes(job));
+  show('speedWrap', SPEED_JOBS.includes(job));
   show('afxWrap', (comp && !$('mute').checked) || audio || acomp);
   show('fpsWrap', comp && !edit); show('muteWrap', comp);
   show('stkFitWrap', job === 'stk'); show('stkQualWrap', job === 'stk');
@@ -699,6 +722,7 @@ function render() {
   if (!todo && redo) label = T('goAgain', { a: label });
   if (stk) { off = !ok || !(readyX(it) || redoX(it)); label = T(it && it.st === 'done' ? 'stkRedo' : 'stkSave'); if (it && it.restored) note = T('stkSavedOne'); }
   if (ok && !it.restored && handMode(it) && !hasMarks(it)) { off = true; note = T('selNeedMarks'); }
+  if (ok && avifNo(it)) off = true;
   $('go').textContent = label; $('go').disabled = busy || off || !(todo || redo);
   $('go').classList.toggle('again', !stk && !todo && !!redo);
   show('go', !(it && it.restored));
@@ -1253,16 +1277,23 @@ const CAPS = (async () => {
   const test = async (codec, hw, quant) => {
     try { return (await VideoEncoder.isConfigSupported({ codec, width: 1920, height: 1080, framerate: 30, hardwareAcceleration: hw, ...(quant ? { bitrateMode: 'quantizer' } : { bitrate: 2e6 }) })).supported; } catch (e) { return false; }
   };
-  const [hevc, av1, avcHwQ, avcHw, avc] = await Promise.all([test('hvc1.1.6.L123.B0', 'prefer-hardware', true), test('av01.0.08M.08', 'no-preference', true), test('avc1.640028', 'prefer-hardware', true), test('avc1.640028', 'prefer-hardware', false), test('avc1.640028', 'no-preference', false)]);
-  return { hevc, av1, avcHwQ, avcHw, avc };
+  const [hevc, av1, avcHwQ, avcHw, avc, vp9] = await Promise.all([test('hvc1.1.6.L123.B0', 'prefer-hardware', true), test('av01.0.08M.08', 'no-preference', true), test('avc1.640028', 'prefer-hardware', true), test('avc1.640028', 'prefer-hardware', false), test('avc1.640028', 'no-preference', false), test('vp09.00.40.08', 'no-preference', true)]);
+  return { hevc, av1, avcHwQ, avcHw, avc, vp9 };
 })();
+let capsNow = { vp9: true };   // lo mismo, para consultarlo sin esperar
+CAPS.then(c => { capsNow = c; });
 const BAD = new Set();   // códecs que fallaron en este dispositivo
 const QP = {
   hevc: { alta: 23, media: 26, baja: 29, top: 21, max: 38, step: 6 },
   avc: { alta: 21, media: 24, baja: 27, top: 19, max: 36, step: 6 },
-  av1: { alta: 85, media: 100, baja: 120, top: 75, max: 190, step: 45 }
+  av1: { alta: 85, media: 100, baja: 120, top: 75, max: 190, step: 45 },
+  vp9: { alta: 75, media: 95, baja: 118, top: 60, max: 190, step: 42 }
 };
-const CODEC_NAME = { hevc: 'HEVC (H.265)', av1: 'AV1', avc: 'H.264' };
+// desde Chrome 145 la calidad de VP9 va de 0 a 255; antes iba de 0 a 63
+if (+(/Chrom(?:e|ium)\/(\d+)/.exec(UA) || [0, 999])[1] < 145) for (const k in QP.vp9) QP.vp9[k] = Math.round(QP.vp9[k] / 4);
+const CODEC_NAME = { hevc: 'HEVC (H.265)', av1: 'AV1', avc: 'H.264', vp9: 'VP9' };
+// En qué tipo de archivo sale un video: MP4 o, con «Igual que el original», el que traía (lo que no se puede escribir, como un .ts, sale en MP4)
+const boxOf = X => { const can = c => capsNow[c] && !BAD.has(c), b = VF() === 'same' && X.info.box; return VFMT[b && (b !== 'webm' || can('vp9') || can('av1')) ? b : 'mp4']; };
 const MP4_AUDIO = ['aac', 'opus', 'mp3', 'ac3', 'eac3', 'flac'];
 
 async function videoOpen(f) {
@@ -1280,27 +1311,28 @@ async function videoOpen(f) {
       try { br = (await a.computePacketStats(400)).averageBitrate || 0; } catch (e) {}
       atracks.push({ id: a.id, codec: a.codec, dec: dc, ch: a.numberOfChannels, sr: a.sampleRate, br });
     }
-    let subs = 0;
+    let subs = 0, box = '';
     try { subs = (await input.getTracks()).filter(x => x.isSubtitleTrack()).length; } catch (e) {}
-    return { dur, w: v.displayWidth, h: v.displayHeight, fps, atracks, audio: atracks.length > 0, subs, vcodec: v.codec, fmt: fmtLabel(f) };
+    try { const k = await input.getFormat(); box = k === M.WEBM ? 'webm' : k === M.MATROSKA ? 'mkv' : k === M.QTFF ? 'mov' : k === M.MP4 ? 'mp4' : ''; } catch (e) {}
+    return { box, dur, w: v.displayWidth, h: v.displayHeight, fps, atracks, audio: atracks.length > 0, subs, vcodec: v.codec, fmt: fmtLabel(f) };
   } finally { try { input.dispose(); } catch (e) {} }
 }
 
 // Qué hacer con cada pista de audio. limit = bps por pista (null = según la calidad)
 function audioPlan(X, limit, forAudioOnly) {
-  const plan = new Map(); let rate = 0; const notes = [];
+  const plan = new Map(); let rate = 0; const notes = [], F = boxOf(X), OK = F === VFMT.mp4 ? MP4_AUDIO : F.make(false).getSupportedAudioCodecs(), same = VF() === 'same', opus = F.a === 'opus';
   if ($('mute').checked && !forAudioOnly) { X.info.atracks.forEach(a => plan.set(a.id, { discard: true })); return { plan, rate: 0, kept: 0, note: '' }; }
   const decodable = X.info.atracks.filter(a => a.dec);
   const afx = $('afx').value, fx = X.spd !== 1 || afx !== 'none';
   for (const a of X.info.atracks) {
     let o, r = 0;
     if (!a.dec) {
-      if (decodable.length || !MP4_AUDIO.includes(a.codec) || X.spd !== 1) { o = { discard: true }; if (!decodable.length && X.spd !== 1) notes.push(T('audioCantSpeed')); }
+      if (decodable.length || !OK.includes(a.codec) || X.spd !== 1) { o = { discard: true }; if (!decodable.length && X.spd !== 1) notes.push(T('audioCantSpeed')); }
       else { o = {}; r = a.br || 384000; notes.push(T('audioCopied')); }
     } else {
       const lim = limit ?? (forAudioOnly || QL() === 'alta' ? 192000 : 160000);
-      if (!fx && a.codec === 'aac' && a.br && a.br <= Math.max(lim * 1.25, limit ? 0 : 200000)) { o = {}; r = a.br; notes.push(T('audioAacKept')); }
-      else { o = { codec: 'aac', bitrate: lim, forceTranscode: true }; if (fx) o.fx = true; if (a.ch > 2) o.numberOfChannels = 2; r = lim; notes.push('AAC ' + Math.round(lim / 1000) + ' kbps'); }
+      if (!fx && (a.codec === 'aac' || same) && OK.includes(a.codec) && a.br && (goal === 'edit' && same || a.br <= Math.max(lim * 1.25, limit ? 0 : 200000))) { o = {}; r = a.br; notes.push(T('audioKeptAs', { c: (a.codec === 'aac' ? 'AAC' : a.codec.startsWith('pcm') ? 'WAV' : a.codec === 'opus' ? 'Opus' : a.codec === 'vorbis' ? 'Vorbis' : a.codec.toUpperCase()) })); }
+      else { o = { codec: F.a, bitrate: lim, forceTranscode: true }; if (opus) o.sampleRate = 48000; if (fx) o.fx = true; if (a.ch > 2) o.numberOfChannels = 2; r = lim; notes.push((opus ? 'Opus ' : 'AAC ') + Math.round(lim / 1000) + ' kbps'); }
     }
     plan.set(a.id, o); rate += r / 8;
   }
@@ -1308,10 +1340,12 @@ function audioPlan(X, limit, forAudioOnly) {
   return { plan, rate, kept: [...plan.values()].filter(o => !o.discard).length, note: [...new Set(notes)].join(', ') };
 }
 
-async function pickCodec() {
-  const caps = await CAPS;
+async function pickCodec(X) {
+  const caps = await CAPS, f = VF(), can = c => caps[c] && !BAD.has(c), was = f === 'same' && X ? X.info.vcodec : '';
   let codec = 'avc';
-  if ($('vfmt').value !== 'avc') codec = caps.hevc && !BAD.has('hevc') ? 'hevc' : caps.av1 && !BAD.has('av1') ? 'av1' : 'avc';
+  if (f === 'auto') codec = can('hevc') ? 'hevc' : can('av1') ? 'av1' : 'avc';
+  else if (was === 'hevc' && can('hevc')) codec = 'hevc';
+  else if (['vp8', 'vp9', 'av1'].includes(was) || (X && boxOf(X) === VFMT.webm)) codec = was === 'av1' && can('av1') ? 'av1' : can('vp9') ? 'vp9' : can('av1') ? 'av1' : 'avc';
   const quant = codec !== 'avc' || (caps.avcHwQ && !BAD.has('avc-hw'));
   const hw = codec === 'hevc' || (codec === 'avc' && caps.avcHw && !BAD.has('avc-hw')) ? 'prefer-hardware' : 'no-preference';
   return { codec, quant, hw };
@@ -1328,8 +1362,7 @@ function resCandidates(X) {
   return [...new Set([sh, 1080, 720, 540, 480, 360, 240].filter(x => x <= sh))];
 }
 const outFps = X => { const f = +$('fps').value; return f && f < X.info.fps - 0.5 ? f : 0; };
-const rotDeg = () => +$('rot').value || 0;
-// La zona se marca sobre la imagen sin girar; Mediabunny gira primero (en sentido horario) y recorta después
+// La zona se guarda sobre la imagen sin girar; Mediabunny gira primero (en sentido horario) y recorta después
 function rotCrop(c, W, H, deg) {
   switch (((deg % 360) + 360) % 360) {
     case 90: return { x: H - c.y - c.h, y: c.x, w: c.h, h: c.w };
@@ -1338,18 +1371,21 @@ function rotCrop(c, W, H, deg) {
     default: return c;
   }
 }
+const turnedCrop = X => cropOpt(rotCrop(X.crop, X.info.w, X.info.h, X.rot));
+// lo mismo para leer cuadros sueltos (CanvasSink)
+const sinkTurn = (X, vt) => ({ rotation: ((vt.rotation || 0) + X.rot) % 360, crop: X.crop ? turnedCrop(X) : undefined });
 
 function vOpts(c, X) {
   const o = { codec: c.codec, forceTranscode: true, hardwareAcceleration: c.hw, keyFrameInterval: 5 };
   if (c.scaled) {
     // con giro de 90/270 el ancho y alto de salida se intercambian
-    if (rotDeg() % 180) { o.width = c.H; o.height = c.W; } else { o.width = c.W; o.height = c.H; }
+    if (X.rot % 180) { o.width = c.H; o.height = c.W; } else { o.width = c.W; o.height = c.H; }
     o.fit = 'contain';
   }
-  if (X.crop) o.crop = cropOpt(rotCrop(X.crop, X.info.w, X.info.h, rotDeg()));
+  if (X.crop) o.crop = turnedCrop(X);
   const f = outFps(X);
   if (X.spd !== 1) o.process = speedProc(X.spd, f || Math.min(60, X.info.fps)); else if (f) o.frameRate = f;
-  if (rotDeg()) o.rotate = rotDeg();
+  if (X.rot) o.rotate = X.rot;
   o.bitrate = c.q != null ? new M.Quality({ quantizer: c.q }) : Math.round(c.bitrate);
   return o;
 }
@@ -1370,7 +1406,7 @@ const trimOpt = X => X.trimmed ? { trim: { start: X.a, end: X.b } } : {};
 // Codifica unos tramos cortos repartidos por el video y devuelve bytes por segundo de video
 const sampleCache = new Map();
 function sampleRate(X, c, g) {
-  const key = [X.file.name, X.file.size, X.file.lastModified, X.a, X.b, c.codec, c.W, c.H, c.q, c.bitrate, outFps(X), rotDeg(), X.spd, X.crop ? [X.crop.x, X.crop.y, X.crop.w, X.crop.h].join(',') : ''].join('|');
+  const key = [X.file.name, X.file.size, X.file.lastModified, X.a, X.b, c.codec, c.W, c.H, c.q, c.bitrate, outFps(X), X.spd, X.crop ? [X.crop.x, X.crop.y, X.crop.w, X.crop.h].join(',') : ''].join('|');
   const old = sampleCache.get(key);
   if (old && !(old.g != null && old.g !== estGen)) return old;
   const p = lock = lock.catch(() => {}).then(async () => {
@@ -1398,7 +1434,7 @@ function sampleRate(X, c, g) {
 }
 
 async function qualityConfig(X, g) {
-  const k = await pickCodec(), d = dimsFor(X, resCandidates(X)[0]);
+  const k = await pickCodec(X), d = dimsFor(X, resCandidates(X)[0]);
   const c = { ...k, ...d };
   if (k.quant) c.q = QP[k.codec][QL()]; else c.bitrate = fallbackBitrate(X, d, QL());
   const ap = audioPlan(X, null);
@@ -1407,7 +1443,7 @@ async function qualityConfig(X, g) {
 }
 
 async function sizeConfig(X, tb, onStep) {
-  const k = await pickCodec(), T2 = QP[k.codec];
+  const k = await pickCodec(X), T2 = QP[k.codec];
   const total = tb * 0.95 / X.dur;
   const nA = X.info.atracks.filter(a => a.dec).length || 1;
   const aBudget = Math.min(128000, Math.max(32000, Math.round(total * X.spd * 8 * 0.1 / 8000) * 8000));
@@ -1452,14 +1488,14 @@ async function refreshEstimate() {
   const g = ++estGen; it.est = null; plan();
   if (sampConv && sampConv.g != null && sampConv.g !== g) try { sampConv.cancel(); } catch (e) {}
   if (phone && PL.on) { PL.owe = true; return; }   // en el celular, primero que el video se vea fluido: el peso se calcula al pausar
-  try { const r = await withFallback(() => qualityConfig(ctxOf(it), g)); if (g === estGen) { it.est = r; plan(); } }
+  try { const r = await withFallback(() => qualityConfig(ctxOf(it), g), ctxOf(it)); if (g === estGen) { it.est = r; plan(); } }
   catch (e) { if (g === estGen) { console.error(e); it.est = { error: true }; plan(); } }
 }
 
 // Si un códec falla en este dispositivo (pasa en algunos celulares), se marca y se prueba con el siguiente
-async function withFallback(fn) {
-  for (let i = 0; i < 3; i++) {
-    const k = await pickCodec();
+async function withFallback(fn, X) {
+  for (let i = 0; i < 4; i++) {
+    const k = await pickCodec(X);
     try { return await fn(); }
     catch (e) {
       if (!isEncoderError(e) || (k.codec === 'avc' && k.hw !== 'prefer-hardware')) throw e;
@@ -1487,23 +1523,24 @@ async function finishOut(it, s, target, name, type) {
 }
 
 async function runVideo(it, sink) {
-  const X = ctxOf(it), name = baseName(it.file.name) + T(goal === 'edit' ? 'sufEdited' : 'sufCompressed') + '.mp4';
+  const X = ctxOf(it); let F, name;
   const t0 = performance.now();
   const el = () => (performance.now() - t0) / 1000;
   phase(VM() === 'q' ? T('preparing') : T('analyzing'));
   const tb = targetBytes(it);
-  let cfg = await withFallback(() => VM() === 'q' ? qualityConfig(X) : sizeConfig(X, tb, n => { phase(T('analyzingN', { n })); prog(it, Math.min(0.04, n * 0.006), el(), '—'); }));
+  let cfg = await withFallback(() => VM() === 'q' ? qualityConfig(X) : sizeConfig(X, tb, n => { phase(T('analyzingN', { n })); prog(it, Math.min(0.04, n * 0.006), el(), '—'); }), X);
   if (cancelled) throw new Error('cancelado');
   const aOpts = await audioFxOpts(it, X, () => cfg.ap, p => prog(it, p * 0.03, el(), '—'));
   let tries = 0, out = null;
   for (;;) {
     const c = cfg.c;
     const qn = c.q == null ? '' : ' (' + T(QP[c.codec].alta >= c.q ? 'qAlta' : QP[c.codec].media >= c.q ? 'qMedia' : QP[c.codec].baja >= c.q ? 'qBaja' : 'qReduced') + ')';
-    phase((tries ? T('adjusting') : T('compressing')) + `: ${CODEC_NAME[c.codec]}, ${rotDeg() % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}${qn}…`);
-    const s = await openSink(sink, name, 'video/mp4');
+    phase((tries ? T('adjusting') : T('compressing')) + `: ${CODEC_NAME[c.codec]}, ${X.rot % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}${qn}…`);
+    F = boxOf(X); name = outName(it, T(goal === 'edit' ? 'sufEdited' : 'sufCompressed'), F.ext);
+    const s = await openSink(sink, name, F.mime);
     const input = mkInput(it.file);
     const target = s ? new M.StreamTarget(s.w, { chunked: true }) : new M.BufferTarget();
-    const output = new M.Output({ format: new M.Mp4OutputFormat(s ? {} : { fastStart: 'in-memory' }), target });
+    const output = new M.Output({ format: F.make(s), target });
     const ts = performance.now();
     try {
       conv = await M.Conversion.init({ input, output, ...trimOpt(X), video: vOpts(c, X), audio: aOpts });
@@ -1516,13 +1553,13 @@ async function runVideo(it, sink) {
       if (isEncoderError(e) && tries < 3) {
         console.warn('códec falló', c.codec, e);
         BAD.add(c.codec === 'avc' && c.hw === 'prefer-hardware' ? 'avc-hw' : c.codec); sampleCache.clear(); tries++;
-        cfg = await withFallback(() => VM() === 'q' ? qualityConfig(X) : sizeConfig(X, tb));
+        cfg = await withFallback(() => VM() === 'q' ? qualityConfig(X) : sizeConfig(X, tb), X);
         continue;
       }
       throw e;
     } finally { conv = null; try { input.dispose(); } catch (e) {} }
     if (cancelled) throw new Error('cancelado');
-    out = await finishOut(it, s, target, name, 'video/mp4');
+    out = await finishOut(it, s, target, name, F.mime);
     if (VM() === 's' && out.size > tb && tries < 4) {
       tries++; URL.revokeObjectURL(out.url);
       const over = out.size / (tb * 0.95);
@@ -1535,13 +1572,13 @@ async function runVideo(it, sink) {
     break;
   }
   const c = cfg.c;
-  const notes = [`${CODEC_NAME[c.codec]}, ${rotDeg() % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}` + (cfg.ap.kept ? ', ' + T('audioWord') + ' ' + cfg.ap.note : ', ' + T('noAudioWord')), T('tookTime', { d: t(el()) })];
-  if (out.size >= it.file.size * 0.97) notes.push(T('notSmaller'));
+  const notes = [`${fmtUp(F.ext)}, ${CODEC_NAME[c.codec]}, ${X.rot % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}` + (cfg.ap.kept ? ', ' + T('audioWord') + ' ' + cfg.ap.note : ', ' + T('noAudioWord')), T('tookTime', { d: t(el()) })];
+  if (goal === 'compress' && out.size >= it.file.size * 0.97) notes.push(T('notSmaller'));
   else if (VM() === 's' && out.size > tb) notes.push(T('couldNotFit'));
   if (X.spd !== 1) notes.push(T('speedNote', { s: dec(String(X.spd)) }));
   if (it.info.subs) notes.push(T('subsLost'));
   out.note = notes.join('. ') + '.';
-  out.cmp = !rotDeg();
+  out.cmp = !X.rot;
   return out;
 }
 
@@ -1576,8 +1613,7 @@ async function runAudio(it, sink) {
 
 // ---------- GIF ----------
 async function gifOpen(f) {
-  const data = await f.arrayBuffer(), webp = await isAnimWebp(f);
-  const type = webp ? 'image/webp' : 'image/gif', dc = new ImageDecoder({ data, type });
+  const data = await f.arrayBuffer(), type = await animType(f), dc = new ImageDecoder({ data, type });
   await dc.tracks.ready; await dc.completed;
   const n = dc.tracks.selectedTrack.frameCount;
   const dur = [];
@@ -1592,24 +1628,33 @@ async function gifOpen(f) {
     image.close();
   }
   const at = [0]; for (const d of dur) at.push(at[at.length - 1] + d);
-  return { dec: dc, type, n, dur, at, w, h, alpha, total: at[n] };
+  return { dec: dc, type, fmt: fmtUp(type.slice(6)), n, dur, at, w, h, alpha, total: at[n] };
 }
 // Fuente de cuadros para el motor de GIF
-const gifSrcFromDecoder = (info, crop, spd = 1) => ({
+const gifSrcFromDecoder = (info, crop, spd = 1, rot = 0) => rot ? turnSrc(gifSrcFromDecoder(info, crop, spd), rot) : ({
   ...info, w: crop ? crop.w : info.w, h: crop ? crop.h : info.h, dur: info.dur.map(d => d / spd), total: info.total / spd,
   draw: async (i, cx, W, H) => { const { image } = await info.dec.decode({ frameIndex: i }); cx.clearRect(0, 0, W, H); if (crop) cx.drawImage(image, crop.x, crop.y, crop.w, crop.h, 0, 0, W, H); else cx.drawImage(image, 0, 0, W, H); image.close(); }
 });
+// los mismos cuadros, girados
+function turnSrc(src, deg) {
+  const q = deg % 180, w = q ? src.h : src.w, h = q ? src.w : src.h; let c = null;
+  return { ...src, w, h, draw: async (i, cx, W, H) => {
+    const a = q ? H : W, b = q ? W : H; if (!c || c.width !== a || c.height !== b) c = new OffscreenCanvas(a, b);
+    await src.draw(i, c.getContext('2d'), a, b);
+    cx.clearRect(0, 0, W, H); cx.save(); cx.translate(W / 2, H / 2); cx.rotate(deg * Math.PI / 180); cx.drawImage(c, -a / 2, -b / 2); cx.restore();
+  } };
+}
 const GIF_MAX_SECS = 30;
 async function gifSrcFromVideo(it, onProg) {
   const X = ctxOf(it), cap = +$('gmax').value || 480;
   const secs = Math.min(X.dur / X.spd, GIF_MAX_SECS), fps = 12;
-  const big = Math.max(X.w, X.h), k = Math.min(1, Math.min(480, cap) / big);
-  const W = Math.max(2, Math.round(X.w * k)), H = Math.max(2, Math.round(X.h * k));
+  const [w, h] = wh(X), k = Math.min(1, Math.min(480, cap) / Math.max(w, h));
+  const W = Math.max(2, Math.round(w * k)), H = Math.max(2, Math.round(h * k));
   const n = Math.max(1, Math.floor(secs * fps)), times = Array.from({ length: n }, (_, i) => Math.min(X.b - 0.01, X.a + i * X.spd / fps));
   const input = mkInput(it.file), frames = [];
   try {
     const v = await input.getPrimaryVideoTrack();
-    const sink = new M.CanvasSink(v, { width: W, height: H, fit: 'fill', crop: X.crop ? cropOpt(X.crop) : undefined, poolSize: 2 });
+    const sink = new M.CanvasSink(v, { width: W, height: H, fit: 'fill', ...sinkTurn(X, v), poolSize: 2 });
     let i = 0;
     for await (const fr of sink.canvasesAtTimestamps(times)) {
       if (cancelled) throw new Error('cancelado');
@@ -1696,23 +1741,122 @@ const PROFILES = [
 ];
 const gifCap = src => { const m = +$('gmax').value, big = Math.max(src.w, src.h); return Math.min(1, m ? m / big : 1); };
 
+// ---------- WebP y AVIF animados ----------
+// De un video, los cuadros se leen en orden a medida que hacen falta: así no llenan la memoria
+const animSide = () => phone && !(aiTier && aiTier.fast) ? 480 : 640;
+function animSrcFromVideo(it) {
+  const X = ctxOf(it), fps = Math.min(15, X.info.fps || 15), secs = Math.min(X.dur / X.spd, GIF_MAX_SECS), [w, h] = wh(X), n = Math.max(1, Math.floor(secs * fps)), d = 1000 / fps;
+  return { n, w, h, dur: Array(n).fill(d), total: d * n, alpha: false, cut: X.dur / X.spd > GIF_MAX_SECS + 0.05,
+    stream: async function* (W, H) {
+      const input = mkInput(it.file), cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true });
+      try {
+        const v = await input.getPrimaryVideoTrack(), sink = new M.CanvasSink(v, { width: W, height: H, fit: 'fill', ...sinkTurn(X, v), poolSize: 2 });
+        for await (const fr of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => Math.min(X.b - 0.01, X.a + i * X.spd / fps)))) { if (fr) cx.drawImage(fr.canvas, 0, 0, W, H); yield { cv, cx, ms: d }; }
+      } finally { try { input.dispose(); } catch (e) {} }
+    } };
+}
+async function* framesOf(src, W, H) {
+  if (src.stream) return yield* src.stream(W, H);
+  const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true }); cx.imageSmoothingQuality = 'high';
+  for (let i = 0; i < src.n; i++) { await src.draw(i, cx, W, H); yield { cv, cx, ms: src.dur[i] }; }
+}
+// La parte que cambió entre dos cuadros (en posiciones pares, como pide WebP); null si son iguales
+function diffRect(a, b, W, H) {
+  const dif = p => Math.abs(a[p] - b[p]) > 2 || Math.abs(a[p + 1] - b[p + 1]) > 2 || Math.abs(a[p + 2] - b[p + 2]) > 2 || Math.abs(a[p + 3] - b[p + 3]) > 2;
+  const row = y => { for (let p = y * W * 4, e = p + W * 4; p < e; p += 4) if (dif(p)) return true; return false; };
+  let y0 = 0, y1 = H - 1, x0 = W, x1 = -1;
+  while (y0 <= y1 && !row(y0)) y0++;
+  if (y0 > y1) return null;
+  while (!row(y1)) y1--;
+  for (let y = y0; y <= y1; y++) {
+    const o = y * W * 4;
+    for (let x = 0; x < x0; x++) if (dif(o + x * 4)) { x0 = x; break; }
+    for (let x = W - 1; x > x1; x--) if (dif(o + x * 4)) { x1 = x; break; }
+  }
+  x0 &= ~1; y0 &= ~1;
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+// WebP: de cada cuadro se guarda solo lo que cambió, y el mismo dibujo seguido es un cuadro que dura más
+async function webpAnim(src, W, H, q, on) {
+  const out = []; let ref = null, size = 0, i = 0;
+  for await (const { cv, cx, ms } of framesOf(src, W, H)) {
+    const px = cx.getImageData(0, 0, W, H).data, r = ref ? diffRect(ref, px, W, H) : { x: 0, y: 0, w: W, h: H };
+    if (!r) out[out.length - 1].ms += ms;
+    else {
+      let c = cv;
+      if (r.w < W || r.h < H) { c = new OffscreenCanvas(r.w, r.h); c.getContext('2d').drawImage(cv, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h); for (let y = r.y; y < r.y + r.h; y++) ref.set(px.subarray((y * W + r.x) * 4, (y * W + r.x + r.w) * 4), (y * W + r.x) * 4); }
+      else ref = px;
+      const bytes = await webpBytes(c, q); size += bytes.length + 24; out.push({ bytes, ms, ...r });
+    }
+    if (on(++i, size) === false) return null;
+    if (i % 4 === 3) await tick();
+  }
+  return muxAnimWebp(out, W, H);
+}
+async function avifAnim(src, W, H, q, on) {
+  const av = await loadAvif(), g = framesOf(src, W, H);
+  try { return await av.anim({ w: W, h: H, n: src.n, alpha: src.alpha, on, frame: async () => { const f = (await g.next()).value; return { px: f.cx.getImageData(0, 0, W, H).data, ms: f.ms }; } }, q); }
+  finally { await g.return(); }
+}
+// Los dibujos de pocos colores salen más livianos y nítidos sin pérdida (en WebP, calidad 1)
+async function webpFlat(src, W, H) {
+  if (src.stream) return false;
+  const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d', { willReadFrequently: true }), n = Math.min(4, src.n); let a = 0, b = 0;
+  for (let k = 0; k < n; k++) { await src.draw(Math.floor(k * src.n / n), cx, W, H); a += (await webpBytes(cv, 1)).length; b += (await webpBytes(cv, 0.88)).length; }
+  return a <= b * 1.1;
+}
+// lv: cuánto se baja la calidad (cada punto es más o menos la mitad del peso). free = sin achicar: manda la calidad
+const ANIM_Q = { webp: lv => lv <= 1 ? 0.88 - 0.18 * lv : 0.7 - 0.4 * (lv - 1), avif: lv => Math.round(75 + 45 * lv) };
+async function animMake(src, fk, tb, cap, free, P) {
+  const run = fk === 'webp' ? webpAnim : avifAnim, top = 1.7; let lv = 0, scale = cap, flat = null;
+  for (let t = 1; ; t++) {
+    const W = Math.max(1, Math.round(src.w * scale)), H = Math.max(1, Math.round(src.h * scale)); let est = 0;
+    if (fk === 'webp' && flat === null) flat = await webpFlat(src, W, H);
+    phase(t > 1 ? T('gifAdjust') : T('animMaking', { f: fmtUp(fk) }));
+    const last = t >= 6 || (free && lv >= 1), blob = await run(src, W, H, flat ? 1 : ANIM_Q[fk](lv), (i, bytes) => {
+      if (cancelled) throw new Error('cancelado');
+      P(i / src.n, t); est = bytes / i * src.n;
+      return last || i < Math.max(6, src.n * 0.3) || est < tb * 1.5;   // ya se ve que no va a entrar: se corta y se prueba con menos
+    });
+    if (blob && (blob.size <= tb || last)) return { blob, W, H };
+    const over = (blob ? blob.size : est) / tb;
+    if (flat) { flat = false; continue; }
+    if (lv < top && (free || Math.log2(over) < top - lv + 0.8)) lv = Math.min(free ? 1 : top, lv + Math.log2(over) + 0.15);
+    else { scale *= Math.max(0.35, Math.sqrt(2 ** Math.max(0, top - lv) / over)) * 0.95; lv = top; if (Math.max(src.w, src.h) * scale < 32) scale = 32 / Math.max(src.w, src.h); }
+  }
+}
+
 async function runGif(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
+  const fk = animFmt(it), job = jobOf(it), free = job !== 'gif';   // free: no se busca un peso, manda la calidad
   let src, fromVideo = it.kind === 'video';
-  if (fromVideo) { phase(T('readingFrames')); src = await gifSrcFromVideo(it, p => prog(it, p * 0.2, el(), '—')); }
-  else { const X = ctxOf(it); src = gifSrcFromDecoder(X.info, X.crop, X.spd); }
-  let base0 = fromVideo ? 0.2 : 0;
-  const noBg = jobOf(it) === 'gifbg';
-  if (noBg) { src = hasSel(it) ? await gifSrcSelected(src, it, p => prog(it, p * 0.5, el(), '—'), fillColor(), keyOfGif(it)) : await gifSrcMasked(src, p => prog(it, p * 0.5, el(), '—')); base0 = 0.5; }
+  if (fk === 'avif' && canAvif === false) throw say(T('avifNo'));
+  if (fromVideo && fk !== 'gif') src = animSrcFromVideo(it);
+  else if (fromVideo) { phase(T('readingFrames')); src = await gifSrcFromVideo(it, p => prog(it, p * 0.2, el(), '—')); }
+  else { const X = ctxOf(it); src = gifSrcFromDecoder(X.info, X.crop, X.spd, X.rot); }
+  let base0 = fromVideo && fk === 'gif' ? 0.2 : 0;
+  const noBg = job === 'gifbg';
+  if (noBg) { src = hasSel(it) ? await gifSrcSelected(src, it, p => prog(it, p * 0.5, el(), '—'), fillColor(), tOfGif(it)) : await gifSrcMasked(src, p => prog(it, p * 0.5, el(), '—')); base0 = 0.5; }
   // al acelerar, si los cuadros quedarían de menos de 20 ms se juntan (los navegadores no muestran cuadros más cortos)
   const minStep = Math.max(1, Math.ceil(20 / (src.total / src.n) - 1e-9));
   try {
-    const tb = targetBytes(it), target = tb * 0.97;
+    const tb = targetBytes(it), target = tb * 0.97, P = x => base0 + (1 - base0) * x, big = Math.max(src.w, src.h);
+    const nm = job === 'ganim' || goal === 'convert' ? convName(it, fk) : outName(it, noBg ? T('sufNoBg') : fromVideo ? '' : T(goal === 'edit' ? 'sufEdited' : 'sufCompressed'), fk);
+    if (fk !== 'gif') {
+      const cap = free ? 1 : Math.min(gifCap(src), fromVideo ? animSide() / big : 1);
+      const r = await animMake(src, fk, tb, cap, free, (p, t) => prog(it, P(p * 0.98), el(), String(t)));
+      const out = await writeOut(it, sink, r.blob, nm, IMG_MIME[fk]), secs = src.total / 1000;
+      out.note = T('animNote', { f: fmtUp(fk), w: r.W, h: r.H, n: src.n, fps: Math.max(1, Math.round(src.n / secs)), d: t(el()) }) + (out.size > tb && !free ? ' ' + T('gifTooBig') : '') + (src.cut ? ' ' + T('gifCut', { s: GIF_MAX_SECS }) : '') + (noBg ? ' ' + T('gifBgDone') : '');
+      out.gif = true;
+      return out;
+    }
     phase(T('gifSearching'));
-    const cap = gifCap(src), minScale = Math.min(cap, 32 / Math.max(src.w, src.h));
+    const cap = free ? 1 : gifCap(src), minScale = Math.min(cap, 32 / big);
     let best = null, tries = 0;
-    const totalTries = PROFILES.length * 6, P = x => base0 + (1 - base0) * x;
-    for (const pr of PROFILES) {
+    const totalTries = PROFILES.length * 6;
+    // con las medidas de siempre: si pesa de más, se quitan colores
+    if (free) for (const [colors, tol] of [[256, 1], [256, 4], [128, 6], [96, 9]]) { best = { scale: 1, step: minStep, colors, tol }; prog(it, P(++tries * 0.05), el(), String(tries)); if (await gifEstimate(src, best) <= target) break; }
+    else for (const pr of PROFILES) {
       if (src.n < 3 && pr.step > 1) continue;
       const step = Math.min(Math.max(pr.step, minStep), Math.max(1, Math.floor(src.n / 2)));
       const cfg = s => ({ scale: s, step, colors: pr.colors, tol: pr.tol });
@@ -1736,6 +1880,7 @@ async function runGif(it, sink) {
       const r = await gifEncode(src, best, outFrames(src, best.step), (j, N) => prog(it, P(Math.min(0.99, base + (1 - base) * j / N)), el(), (attempt + 1) + ''));
       const size = r.bytes.length, fits = size <= tb;
       if (fits || !res || res.bytes.length > tb) { res = r; cfgUsed = best; }
+      if (free) break;
       if (fits) {
         if (grew || size >= target * 0.85 || best.scale >= cap) break;
         grew = true;
@@ -1746,12 +1891,9 @@ async function runGif(it, sink) {
       }
     }
     best = cfgUsed;
-    const name = baseName(it.file.name) + (noBg ? T('sufNoBg') : fromVideo ? '' : T(goal === 'edit' ? 'sufEdited' : 'sufCompressed')) + '.gif';
-    const s = await openSink(sink, name, 'image/gif');
-    if (s) { await s.w.write(new Blob([res.bytes], { type: 'image/gif' })); await s.w.close(); }
-    const out = await finishOut(it, s, { buffer: res.bytes }, name, 'image/gif');
+    const out = await writeOut(it, sink, new Blob([res.bytes], { type: 'image/gif' }), nm, 'image/gif');
     const fps = Math.round(outFrames(src, best.step).length / (src.total / 1000));
-    out.note = T('gifNote', { w: res.W, h: res.H, c: best.colors, n: outFrames(src, best.step).length, fps, d: t(el()) }) + (out.size > tb ? ' ' + T('gifTooBig') : '') + (src.cut ? ' ' + T('gifCut', { s: GIF_MAX_SECS }) : '') + (noBg ? ' ' + T('gifBgDone') : '');
+    out.note = T('gifNote', { w: res.W, h: res.H, c: best.colors, n: outFrames(src, best.step).length, fps, d: t(el()) }) + (out.size > tb && !free ? ' ' + T('gifTooBig') : '') + (src.cut ? ' ' + T('gifCut', { s: GIF_MAX_SECS }) : '') + (noBg ? ' ' + T('gifBgDone') : '');
     out.gif = true;
     return out;
   } finally { src.close && src.close(); }
@@ -1775,7 +1917,7 @@ function plan() {
 }
 function planOf(it, P, warn) {
   const X = ctxOf(it), job = jobOf(it), tb = targetBytes(it), orig = `${esc(T('original'))}: ${esc(fmt(it.file.size))}`;
-  const arrow = (a, b) => `${a} → ${b.toUpperCase()}`, dim = (w, h) => `${Math.round(w)}×${Math.round(h)}`;
+  const arrow = (a, b) => `${a} → ${fmtUp(b)}`, dim = (w, h) => `${Math.round(w)}×${Math.round(h)}`;
   if (job === 'audio' || job === 'acomp') {
     const { fk, lim } = audioTarget(it), ap = audioOutPlan(X, fk, lim), size = ap.rate * X.dur / X.spd + 4000;
     P.l = T('willBe');
@@ -1789,7 +1931,7 @@ function planOf(it, P, warn) {
     P.l = T('stkPlanLbl'); P.s = T(anim ? 'stkAnimT' : 'stkStillT');
     P.d.push(esc(T(anim ? 'stkPlanAnim' : 'stkPlanStill', { d: dec(secs.toFixed(1)) })), hasSel(it) ? esc(T('selUsed')) : '');
     if (anim && X.dur > STK.secs + 0.05) warn(T('stkCutPlan'));
-    if (anim && (o.bg !== 'no' || hasSel(it))) { const n = Math.round(it.kind === 'gif' ? X.info.n * secs / X.dur : secs * (phone ? Math.min(STK_Q[o.q].fps, 10) : STK_Q[o.q].fps)); warn(T(n > 24 ? 'stkBgSlow' : 'gifBgSlow', { n })); }
+    if (anim && (o.bg !== 'no' || (hasSel(it) && selNeedsAI(it)))) { const n = Math.round(it.kind === 'gif' ? X.info.n * secs / X.dur : secs * (phone ? Math.min(STK_Q[o.q].fps, 10) : STK_Q[o.q].fps)); warn(T(n > 24 ? 'stkBgSlow' : 'gifBgSlow', { n })); }
     canWebp().then(ok => { if (!ok && sel === it) { const w = $('pWarn'); w.textContent = T('stkNoWebp'); w.className = 'note alert bad'; } });
     return;
   }
@@ -1802,20 +1944,31 @@ function planOf(it, P, warn) {
     return;
   }
   if (job === 'gconv') {
-    P.l = T('convLbl'); P.s = arrow('GIF', opt.cv.gif);
+    P.l = T('convLbl'); P.s = arrow(it.info.fmt, opt.cv.gif);
     P.d.push(esc(T('planGifVideo', { w: evenDown(X.w), h: evenDown(X.h), n: X.info.n })));
     return;
   }
   if (job === 'iconv' || job === 'iedit') {
-    const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind], sw = job === 'iedit' && rotDeg() % 180, W = sw ? X.h : X.w, H = sw ? X.w : X.h;
+    const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind], [W, H] = wh(X);
     if (job === 'iedit') { P.l = T('resultLbl'); P.s = dim(W, H); }
-    else { P.l = T('convLbl'); P.s = arrow(it.kind === 'gif' ? 'GIF' : it.info.fmt || T('kindImg'), k); }
-    P.d.push(esc(k === 'ico' ? T('planIco') : k === 'pdf' ? (pdfOn() ? T('planPdfOne', { n: items.filter(x => x.kind === 'img' && !broken(x)).length }) : T('planPdf')) : job === 'iedit' ? k.toUpperCase() : T('planImg', { w: Math.round(W), h: Math.round(H) })));
+    else { P.l = T('convLbl'); P.s = arrow(it.info.fmt || T('kindImg'), k); }
+    P.d.push(esc(k === 'ico' ? T('planIco') : k === 'pdf' ? (pdfOn() ? T('planPdfOne', { n: items.filter(x => x.kind === 'img' && !broken(x)).length }) : T('planPdf')) : job === 'iedit' ? fmtUp(k) : T('planImg', { w: Math.round(W), h: Math.round(H) })));
     if (it.info.alpha && ['jpg', 'bmp', 'pdf'].includes(k)) warn(T('alphaLost'));
     if (it.kind === 'gif' && it.info.n > 1) warn(T('gifFirstNote'));
+    if (avifNo(it)) warn(T('avifNo'), true);
     return;
   }
-  if (job === 'gedit') { P.l = T('resultLbl'); P.s = dim(X.w, X.h) + (X.trimmed ? ' · ' + secsT(X.dur / X.spd) : ''); P.d.push(esc(T('planGifEdit', { n: X.info.n }))); return; }
+  if (job === 'ganim') {
+    P.l = T('convLbl'); P.s = arrow(it.info.fmt, opt.cv.gif); P.d.push(esc(T('planAnim', { w: Math.round(X.w), h: Math.round(X.h), n: X.info.n })));
+    if (avifNo(it)) warn(T('avifNo'), true);
+    return;
+  }
+  if (job === 'gedit' || job === 'gifbg') {
+    const [w, h] = wh(X), k = job === 'gifbg' ? Math.min(1, 640 / Math.max(w, h)) : 1;
+    P.l = T('resultLbl'); P.s = dim(w * k, h * k) + (X.trimmed ? ' · ' + secsT(X.dur / X.spd) : ''); P.d.push(esc(T('planGifEdit', { n: X.info.n, f: fmtUp(animFmt(it)) })));
+    if (job === 'gifbg') { if (hasSel(it)) P.d.push(esc(T('selUsed'))); if (!hasSel(it) || selNeedsAI(it)) warn(T('gifBgSlow', { n: X.info.n }) + (X.info.n > 24 ? ' ' + T('cutTip') : '')); }
+    return;
+  }
   if (job === 'frames') {
     const m = $('frMode').value, v = { w: X.w, h: X.h };
     P.l = T(m === 'one' ? 'frLblOne' : 'willSave');
@@ -1845,8 +1998,8 @@ function planOf(it, P, warn) {
   if (job === 'compress' && mergeOn()) {
     const vids = items.filter(x => x.kind === 'video' && x.info);
     if (vids.length < 2) return;
-    const tot = vids.reduce((a, x) => { const Y = ctxOf(x); return a + Y.dur / Y.spd; }, 0), d = dimsFor(ctxOf(vids[0]), resCandidates(ctxOf(vids[0]))[0]);
-    P.l = T('mergeLbl'); P.s = t(tot); P.d.push(esc(T('mergeDet', { n: vids.length, w: d.W, h: d.H })));
+    const tot = vids.reduce((a, x) => { const Y = ctxOf(x); return a + Y.dur / Y.spd; }, 0), F = ctxOf(vids[0]), d = dimsFor(F, resCandidates(F)[0]), sw = F.rot % 180;
+    P.l = T('mergeLbl'); P.s = t(tot); P.d.push(esc(T('mergeDet', { n: vids.length, w: sw ? d.H : d.W, h: sw ? d.W : d.H })));
     return;
   }
   if (job === 'compress') {
@@ -1859,7 +2012,7 @@ function planOf(it, P, warn) {
       else if (e.error) P.d = [esc(T('calcFailed'))];
       else {
         const c = e.c;
-        P.s = fmt(e.bytes); P.d.push(`${esc(CODEC_NAME[c.codec])}, ${rotDeg() % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}` + (e.ap.kept ? `, ${esc(T('audioWord'))} ${esc(e.ap.note)}` : ', ' + esc(T('noAudioWord'))));
+        P.s = fmt(e.bytes); P.d.push(`${fmtUp(boxOf(X).ext)}, ${esc(CODEC_NAME[c.codec])}, ${X.rot % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}` + (e.ap.kept ? `, ${esc(T('audioWord'))} ${esc(e.ap.note)}` : ', ' + esc(T('noAudioWord'))));
         if (goal === 'compress') { P.p = e.bytes / it.file.size; if (P.p >= 0.85) warn(T('alreadyCompressed'), true); }
       }
       return subs();
@@ -1872,16 +2025,16 @@ function planOf(it, P, warn) {
   // con un peso máximo: imagen, o GIF (de un GIF o de un video)
   P.l = T('willNotExceed'); P.s = fmt(job === 'img' ? Math.min(tb, it.file.size) : tb);
   if (it.kind === 'video') {
-    P.d.push(esc(T('gifFromVideoPlan', { d: t(Math.min(X.dur / X.spd, GIF_MAX_SECS)) })));
+    P.d.push(esc(T('gifFromVideoPlan', { f: fmtUp(animFmt(it)), d: t(Math.min(X.dur / X.spd, GIF_MAX_SECS)) })));
     if (X.dur / X.spd > GIF_MAX_SECS + 0.05) warn(T('gifCut', { s: GIF_MAX_SECS }));
   } else {
     P.p = tb / it.file.size;
     const cap = it.kind === 'gif' ? gifCap({ w: X.w, h: X.h }) : 1;
-    P.d.push(orig + ', ' + dim(X.w, X.h), cap < 1 ? esc(T('atMost', { w: Math.round(X.w * cap), h: Math.round(X.h * cap) })) : '');
+    const [w, h] = wh(X); P.d.push(orig + ', ' + dim(X.w, X.h), cap < 1 ? esc(T('atMost', { w: Math.round(w * cap), h: Math.round(h * cap) })) : '');
     if (P.p >= 0.95) { if (job === 'img') P.p = null; else warn(T('alreadySmall'), true); }   // una imagen igual baja de peso aunque ya esté por debajo del máximo
-    if (job === 'gifbg') { if (hasSel(it)) P.d.push(esc(T('selUsed'))); warn(T('gifBgSlow', { n: X.info.n }) + (X.info.n > 24 ? ' ' + T('cutTip') : '')); }
   }
   if (it.kind !== 'img' && tb < 60 * KiB) warn(T('tooLowGif'), true);
+  if (avifNo(it)) warn(T('avifNo'), true);
 }
 
 // ---------- comprimir ----------
@@ -1926,8 +2079,8 @@ async function run() {
     const j0 = todo[0] && jobOf(todo[0]);
     const one = jobsN === 1 && ((mergeList.length && !pdfMode) || (todo[0] && todo[0].kind === 'video' && (j0 === 'compress' || j0 === 'vconv')));
     if (one && window.showSaveFilePicker) {
-      const F = j0 === 'vconv' && !mergeList.length ? VFMT[opt.cv.video] : VFMT.mp4;
-      const name = mergeList.length ? T('mergedName') + '.mp4' : j0 === 'vconv' ? convName(todo[0], F.ext) : baseName(todo[0].file.name) + T(goal === 'edit' ? 'sufEdited' : 'sufCompressed') + '.mp4';
+      const F = mergeList.length ? VFMT.mp4 : j0 === 'vconv' ? VFMT[opt.cv.video] : boxOf(ctxOf(todo[0]));
+      const name = mergeList.length ? T('mergedName') + '.mp4' : j0 === 'vconv' ? convName(todo[0], F.ext) : outName(todo[0], T(goal === 'edit' ? 'sufEdited' : 'sufCompressed'), F.ext);
       sink.handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: T('videoFile'), accept: { [F.mime]: ['.' + F.ext] } }] });
     } else if (jobsN > 1 && window.showDirectoryPicker) {
       sink.dir = await window.showDirectoryPicker({ id: 'compresor', mode: 'readwrite' });
@@ -2007,6 +2160,19 @@ async function run() {
 }
 
 // ---------- 3 · resultado ----------
+// Lo que se puede volver a abrir: todo menos un ZIP o un PDF
+const canGoOn = x => !!(x.out && x.out.file) && !/zip|pdf/.test(x.out.type);
+// el resultado pasa a ser el archivo: vuelve la pregunta de qué hacer, con cualquier modo
+function goOn() {
+  const own = ['merge', 'frames'].includes(goal);   // estos ya salen con un nombre propio
+  const files = sum.made.filter(canGoOn).map(x => {
+    const f = new File([x.out.file], x.out.name, { type: x.out.type });
+    f.base = own ? baseName(x.out.name) : nameOf(x); f.past = [...(x.file.past || []), x.file.name, x.out.name];
+    return f;
+  });
+  if (!files.length) return;
+  clearItems(); nav(null); addFiles(files); $('main').focus({ preventScroll: true });
+}
 const paintRes = () => { show('resSec', ['summary', 'compare', 'gifcmp', 'stkPack'].some(shown)); $('t3').textContent = T(goal === 'sticker' ? 's3stk' : 's3'); };
 let sum = null, sums = {};   // lo que se dijo al terminar: {made, tot, n, comp, a, b, where, secs, errs, stopped, one}, y lo de los otros modos
 function hideResult() { sum = null; show('summary', false); show('runerr', false); closeCompare(); }
@@ -2019,12 +2185,13 @@ function renderSum() {
   show('sumBars', comp);
   if (comp) { $('sumA').textContent = fmt(a); $('sumB').textContent = fmt(b); $('sumFill').style.width = Math.max(2, Math.min(100, b / a * 100)) + '%'; }
   const o = one && one.out, get = o && o.url && !o.saved;
-  setHTML($('sumBtns'), (get ? `<a class="go" href="${esc(o.url)}" download="${esc(o.name)}">${T('download')}</a>` : '') + (o && o.share ? `<button class="ghost" data-sum="share">${T('share')}</button>` : '') + `<button class="${get ? 'ghost' : 'go'}" data-sum="new">${T('another')}</button>`);
+  setHTML($('sumBtns'), (get ? `<a class="go" href="${esc(o.url)}" download="${esc(o.name)}">${T('download')}</a>` : '') + (sum.made.some(canGoOn) ? `<button class="${get ? 'ghost' : 'go'}" data-sum="on">${T('goOn')}</button>` : '') + (o && o.share ? `<button class="ghost" data-sum="share">${T('share')}</button>` : '') + `<button class="ghost" data-sum="new">${T('another')}</button>`);
   paintRes();
 }
 $('sumBtns').addEventListener('click', e => {
   const b = e.target.closest('[data-sum]'); if (!b || !sum) return;
   if (b.dataset.sum === 'share') return shareOut(sum.one);
+  if (b.dataset.sum === 'on') return goOn();
   clearItems(); scrollTo(0, 0); $('main').focus({ preventScroll: true });
 });
 
@@ -2119,7 +2286,7 @@ function renderCrop() {
   $('cropToggle').textContent = open ? T('cropDone') : it.crop ? T('cropEdit') : T('cropOpen');
   $('cropToggle').setAttribute('aria-expanded', open);
   $('cropToggle').disabled = busy;
-  $('cropSum').textContent = it.crop ? `${Math.round(it.crop.w)}×${Math.round(it.crop.h)}` : '';
+  $('cropSum').textContent = it.crop ? wh({ ...it.crop, rot: rotOf(it) }).map(Math.round).join('×') : '';
   setHTML($('cropAsp'), ASPECTS.map(([k, v]) => `<button class="chip" data-r="${v}">${k === 'free' ? esc(T('cropFree')) : k}</button>`).join(''));
   for (const b of $('cropAsp').children) b.setAttribute('aria-pressed', +b.dataset.r === cropAsp);
   show('cropAuto', it.kind !== 'img'); show('cropReset', !!it.crop);
@@ -2127,9 +2294,11 @@ function renderCrop() {
 const stageOK = it => !!it && !!it.info && !!jobOf(it) && it.kind !== 'audio' && !(shown('selbox') && selOpen()) && !(it.kind === 'video' && mergeOn());
 function renderStage() {
   const it = sel, on = stageOK(it), crop = on && cropOK(it) && cropOpen(), src = !on ? '' : stagePic(it);
-  show('stage', on);
+  show('stage', on); renderSpin(on);
   if (on) {
-    $('cropStage').style.setProperty('--ar', isStk(it) && src ? 1 : (it.info.w / it.info.h).toFixed(4));
+    const done = isStk(it) && src, rot = done ? 0 : rotOf(it), q = rot % 180, ar = done ? 1 : q ? it.info.h / it.info.w : it.info.w / it.info.h, s = $('spin').style;
+    $('cropStage').style.setProperty('--ar', ar.toFixed(4)); $('cropStage').classList.toggle('q', !!q);
+    s.width = q ? 100 / ar + '%' : ''; s.height = q ? 100 * ar + '%' : ''; s.setProperty('--turn', (rot ? it.turn : 0) + 'deg');
     $('cropStage').classList.toggle('on', crop); $('cropStage').classList.toggle('can', plCan(it) && !(isStk(it) && src) && !crop && !busy);
     show('prevImg', !!src); show('cropCv', !src); show('cropRect', crop || (!!it.crop && cropOK(it) && !(isStk(it) && src)));
     if (src && $('prevImg').getAttribute('src') !== src) $('prevImg').src = src;
@@ -2145,6 +2314,24 @@ function placeCropRect() {
   st.left = r.x / W * 100 + '%'; st.top = r.y / H * 100 + '%'; st.width = r.w / W * 100 + '%'; st.height = r.h / H * 100 + '%';
   box.setProperty('--x0', st.left); box.setProperty('--y0', st.top); box.setProperty('--x1', (r.x + r.w) / W * 100 + '%'); box.setProperty('--y1', (r.y + r.h) / H * 100 + '%');
 }
+// ---- girar: se ve al momento ----
+const canSpin = it => !!it && !!it.info && !it.restored && rotOn(it) && stageOK(it);
+function renderSpin(on) {
+  const it = sel, ok = on && canSpin(it); show('spinBox', ok); if (!ok) return;
+  $('spinL').disabled = $('spinR').disabled = $('spinAll').disabled = busy;
+  show('spinAll', items.some(x => x !== it && x.info && !x.restored && rotOn(x) && rotOf(x) !== rotOf(it)));
+}
+let spinT = null;
+function spin(d) {
+  const it = sel; if (busy || !canSpin(it)) return;
+  // turn: la vuelta que se ve (sigue de largo para no girar al revés); rot: el ángulo que se guarda
+  it.turn = (it.rot ? it.turn : 0) + d; it.rot = ((it.turn % 360) + 360) % 360; if (!it.rot) it.turn = 0;
+  const a = cropAsp && 1 / cropAsp; cropAsp = ASPECTS.map(x => x[1]).find(v => Math.abs(v - a) < 1e-6) || 0;   // 16:9 girado es 9:16
+  $('spin').classList.add('go'); clearTimeout(spinT); spinT = setTimeout(() => $('spin').classList.remove('go'), 260);
+  render();
+}
+$('spinL').addEventListener('click', () => spin(-90)); $('spinR').addEventListener('click', () => spin(90));
+$('spinAll').addEventListener('click', () => { const it = sel; for (const x of items) if (x.info && !x.restored && rotOn(x)) { x.rot = rotOf(it); x.turn = it.turn || 0; } render(); });
 let stageSig = '';
 const stageK = it => Math.min(1, 1100 / Math.max(it.info.w, it.info.h));
 const stageKey = it => it.id + '|' + (it.kind === 'video' ? posOf(it) : 0);
@@ -2187,8 +2374,8 @@ $('cropAsp').addEventListener('click', e => {
   const b = e.target.closest('.chip'), it = sel; if (!b || !it || !it.info || busy) return;
   cropAsp = +b.dataset.r;
   if (cropAsp) {
-    const W = it.info.w, H = it.info.h, r = it.crop || { x: 0, y: 0, w: W, h: H };
-    const w = Math.min(W, H * cropAsp), h = w / cropAsp;
+    const W = it.info.w, H = it.info.h, r = it.crop || { x: 0, y: 0, w: W, h: H }, asp = aspOf(it);
+    const w = Math.min(W, H * asp), h = w / asp;
     const cx = Math.max(w / 2, Math.min(W - w / 2, r.x + r.w / 2)), cy = Math.max(h / 2, Math.min(H - h / 2, r.y + r.h / 2));
     it.crop = { x: cx - w / 2, y: cy - h / 2, w, h };
   }
@@ -2200,7 +2387,12 @@ $('cropAuto').addEventListener('click', async () => {
   try { const r = await detectBorders(it); if (r) { it.crop = r; cropAsp = 0; commitCrop(); } else toast(T('cropNoBorders')); }
   catch (e) { console.warn(e); } finally { $('cropAuto').disabled = false; }
 });
-const cropPt = e => { const b = $('cropStage').getBoundingClientRect(), it = sel; return { x: Math.max(0, Math.min(it.info.w, (e.clientX - b.left) / b.width * it.info.w)), y: Math.max(0, Math.min(it.info.h, (e.clientY - b.top) / b.height * it.info.h)) }; };
+const aspOf = it => cropAsp && rotOf(it) % 180 ? 1 / cropAsp : cropAsp;
+const cropPt = e => {
+  const b = $('cropStage').getBoundingClientRect(), it = sel, u = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), v = Math.max(0, Math.min(1, (e.clientY - b.top) / b.height));
+  const [x, y] = { 0: [u, v], 90: [v, 1 - u], 180: [1 - u, 1 - v], 270: [1 - v, u] }[rotOf(it)];
+  return { x: x * it.info.w, y: y * it.info.h };
+};
 $('cropStage').addEventListener('pointerdown', e => {
   const it = sel; if (!it || !it.info || busy || !cropOK(it) || !cropOpen()) return;
   const p = cropPt(e), r = it.crop || { x: 0, y: 0, w: it.info.w, h: it.info.h };
@@ -2223,13 +2415,13 @@ const endDrag = e => {
 $('cropStage').addEventListener('pointerup', endDrag);
 $('cropStage').addEventListener('pointercancel', endDrag);
 function dragRect(d, p, W, H) {
-  const r = d.r0;
+  const r = d.r0, asp = aspOf(sel);
   if (d.mode === 'move') return { x: Math.max(0, Math.min(W - r.w, r.x + p.x - d.p0.x)), y: Math.max(0, Math.min(H - r.h, r.y + p.y - d.p0.y)), w: r.w, h: r.h };
   let fx, fy;   // esquina que queda fija
   if (d.mode === 'new') { fx = d.p0.x; fy = d.p0.y; } else { fx = d.mode.includes('w') ? r.x + r.w : r.x; fy = d.mode.includes('n') ? r.y + r.h : r.y; }
   const sx = p.x >= fx ? 1 : -1, sy = p.y >= fy ? 1 : -1, maxW = sx > 0 ? W - fx : fx, maxH = sy > 0 ? H - fy : fy;
   let w = Math.min(Math.abs(p.x - fx), maxW), h = Math.min(Math.abs(p.y - fy), maxH);
-  if (cropAsp) { if (w / Math.max(h, 1e-6) > cropAsp) w = h * cropAsp; else h = w / cropAsp; if (w > maxW) { w = maxW; h = w / cropAsp; } if (h > maxH) { h = maxH; w = h * cropAsp; } }
+  if (asp) { if (w / Math.max(h, 1e-6) > asp) w = h * asp; else h = w / asp; if (w > maxW) { w = maxW; h = w / asp; } if (h > maxH) { h = maxH; w = h * asp; } }
   return { x: sx > 0 ? fx : fx - w, y: sy > 0 ? fy : fy - h, w, h };
 }
 function commitCrop() {
@@ -2445,7 +2637,7 @@ async function runMerge(list, sink) {
     d = dimsFor(first, resCandidates(first)[0]);
     bitrate = k.quant ? new M.Quality({ quantizer: QP[k.codec][QL()] }) : fallbackBitrate(first, d, QL());
   }
-  const W = d.W, H = d.H, name = T('mergedName') + '.mp4', SR = 48000;
+  const [W, H] = first.rot % 180 ? [d.H, d.W] : [d.W, d.H], name = T('mergedName') + '.mp4', SR = 48000;
   const stats = [];
   if (audioOn && afx !== 'none') {
     phase(T('analyzingAudio'));
@@ -2469,7 +2661,7 @@ async function runMerge(list, sink) {
       const input = mkInput(it.file);
       try {
         const vt = await input.getPrimaryVideoTrack();
-        const cs = new M.CanvasSink(vt, { width: W, height: H, fit: 'contain', crop: X.crop ? cropOpt(X.crop) : undefined, poolSize: 2 });
+        const cs = new M.CanvasSink(vt, { width: W, height: H, fit: 'contain', ...sinkTurn(X, vt), poolSize: 2 });
         const vloop = (async () => {
           let last = -1e9; const gap = 1 / fps * 0.98;
           for await (const fr of cs.canvases(X.a, X.b)) {
@@ -2574,7 +2766,7 @@ async function writeOut(it, sink, blob, name, type) {
 }
 async function runFrames(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
-  const X = ctxOf(it), mode = $('frMode').value, f = $('frFmt').value, type = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[f], base = baseName(it.file.name);
+  const X = ctxOf(it), mode = $('frMode').value, f = $('frFmt').value, type = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[f], base = nameOf(it);
   const crop = X.crop ? cropOpt(X.crop) : undefined;
   const blobOf = c => c.convertToBlob ? c.convertToBlob({ type, quality: 0.92 }) : new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('blob')), type, 0.92));
   const input = mkInput(it.file);
@@ -2631,7 +2823,17 @@ async function runFrames(it, sink) {
 }
 
 // ---------- imágenes: quitar fondo, mejorar calidad, comprimir ----------
-const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' };
+// AVIF: q de 0 (idéntica) a 255. En un celular, una foto enorme se achica un poco para que entre en la memoria
+const AVIF_MAX = phone ? (navigator.deviceMemory >= 8 ? 24e6 : 12e6) : 48e6;
+async function toAvif(c, q, alpha) {
+  if (canAvif === false) throw say(T('avifNo'));
+  const k = Math.min(1, Math.sqrt(AVIF_MAX / (c.width * c.height)), 16384 / Math.max(c.width, c.height));
+  try { return await (await loadAvif()).still(k < 1 ? shrink(c, Math.round(c.width * k), Math.round(c.height * k)) : c, q, alpha); }
+  catch (e) { console.error(e); throw say(T('avifNo')); }
+}
+// una foto que ya está en un formato que se puede crear sale en ese mismo formato
+const keepFmt = (it, list, other) => { const f = (it.info.fmt || '').toLowerCase(); return list.includes(f) && (f !== 'avif' || canAvif !== false) ? f : other; };
 const fillColor = () => { const v = $('bgFill').value; return v === 'none' ? null : v === 'custom' ? $('bgColor').value : v; };
 function cropCanvas(src, X) {
   const c = new OffscreenCanvas(X.w, X.h), r = X.crop || { x: 0, y: 0, w: X.w, h: X.h };
@@ -2661,7 +2863,7 @@ function mvUp(it) {
 }
 async function runVideoUp(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
-  const X = ctxOf(it), L = mvUp(it), ai = await loadAI(), name = baseName(it.file.name) + T('sufUp', { s: L.sc }) + '.mp4';
+  const X = ctxOf(it), L = mvUp(it), ai = await loadAI(), name = outName(it, T('sufUp', { s: L.sc }), 'mp4');
   phase(T('aiDownloading', { p: 0 }));
   await ai.upModel(p => phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('mvUpWorking')));
   const total = Math.max(1, Math.round(X.dur * L.fps));
@@ -2696,7 +2898,7 @@ async function runVideoUp(it, sink) {
 }
 async function runGifUp(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
-  const X = ctxOf(it), L = mvUp(it), ai = await loadAI(), base = gifSrcFromDecoder(X.info, X.crop, 1), name = baseName(it.file.name) + T('sufUp', { s: L.sc }) + '.gif';
+  const X = ctxOf(it), L = mvUp(it), ai = await loadAI(), base = gifSrcFromDecoder(X.info, X.crop, 1), fk = animFmt(it), name = outName(it, T('sufUp', { s: L.sc }), fk);
   await ai.upModel(p => phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('mvUpWorking')));
   const fc = new OffscreenCanvas(L.w, L.h), fx = fc.getContext('2d'), frames = [];
   let src;
@@ -2710,10 +2912,9 @@ async function runGifUp(it, sink) {
     }
     src = { ...base, w: L.ow, h: L.oh, draw: async (i, cx, W, H) => { cx.clearRect(0, 0, W, H); cx.drawImage(frames[i], 0, 0, W, H); } };
     phase(T('gifMaking'));
-    const r = await gifEncode(src, { scale: 1, step: 1, colors: 256, tol: 0 }, outFrames(src, 1), (j, N) => prog(it, 0.8 + 0.2 * j / N, el(), '—'));
-    const s = await openSink(sink, name, 'image/gif');
-    if (s) { await s.w.write(new Blob([r.bytes], { type: 'image/gif' })); await s.w.close(); }
-    const out = await finishOut(it, s, { buffer: r.bytes }, name, 'image/gif');
+    const pg = p => prog(it, 0.8 + 0.2 * p, el(), '—');
+    const r = fk === 'gif' ? await gifEncode(src, { scale: 1, step: 1, colors: 256, tol: 0 }, outFrames(src, 1), (j, N) => pg(j / N)) : await animMake(src, fk, Infinity, 1, true, pg);
+    const out = await writeOut(it, sink, r.blob || new Blob([r.bytes], { type: 'image/gif' }), name, IMG_MIME[fk]);
     out.note = T('mvUpNote', { w: r.W, h: r.H, n: base.n, d: t(el()) }) + (L.k < 1 ? ' ' + T('mvUpReduced', { w: L.w, h: L.h }) : '');
     out.gif = true;
     return out;
@@ -2722,35 +2923,34 @@ async function runGifUp(it, sink) {
 
 async function runImg(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
-  const X = ctxOf(it), job = jobOf(it), base = baseName(it.file.name);
+  const X = ctxOf(it), job = jobOf(it);
   // para la IA sin recorte se usa la imagen tal cual (una copia menos en memoria)
   let src = (job === 'bg' || job === 'up') && it.kind === 'img' && !X.crop ? it.info.bmp : cropCanvas(it.kind === 'gif' ? await gifStill(it) : it.info.bmp, X), w = X.w, h = X.h, blob, name, type, note;
   if (job === 'iconv' || job === 'iedit') {
     phase(T('imgWorking'));
     const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind];
-    if (job === 'iedit') src = rotateCanvas(src, rotDeg());
+    if (job === 'iedit') src = rotateCanvas(src, X.rot);
     prog(it, 0.2, el(), '—');
     blob = await encodeImage(src, k, it.info.alpha);
     type = IMG_MIME[k]; name = job === 'iedit' ? convName(it, k, T('sufEdited')) : convName(it, k);
-    note = T(job === 'iedit' ? 'editImgNote' : 'convImgNote', { f: k.toUpperCase(), w: src.width, h: src.height, d: t(el()) }) + (k === 'ico' ? ' ' + T('icoNote') : '');
+    note = T(job === 'iedit' ? 'editImgNote' : 'convImgNote', { f: fmtUp(k), w: src.width, h: src.height, d: t(el()) }) + (k === 'ico' ? ' ' + T('icoNote') : '');
   } else if (job === 'img') {
     phase(T('imgWorking'));
-    const tb = targetBytes(it), r = await imgCompress(src, w, h, tb, $('imgFmt').value, p => prog(it, p, el(), '—'));
-    blob = r.blob; type = r.type; name = base + T('sufCompressed') + '.' + EXT[type];
-    note = T('imgNote', { w: r.W, h: r.H, f: EXT[type].toUpperCase(), d: t(el()) }) + (r.q ? ' ' + T('imgQ', { q: Math.round(r.q * 100) }) : '') + (blob.size > tb ? ' ' + T('imgTooBig') : '');
+    const tb = targetBytes(it), r = await imgCompress(src, w, h, tb, cmpFmt(it), p => prog(it, p, el(), '—'), it.info.alpha);
+    blob = r.blob; type = r.type; name = outName(it, T('sufCompressed'), EXT[type]);
+    note = T('imgNote', { w: r.W, h: r.H, f: fmtUp(EXT[type]), d: t(el()) }) + (r.q ? ' ' + T('imgQ', { q: Math.round(r.q * 100) }) : '') + (blob.size > tb ? ' ' + T('imgTooBig') : '');
   } else {
     phase(T('aiLoading'));
-    const ai = await loadAI();
+    const ai = job === 'bg' && hasSel(it) ? null : await loadAI();   // marcado por color no hace falta ningún modelo
     if (job === 'bg') {
       const m = bgM(), fill = fillColor();
       if (w * h > BG_MAX) { const k = Math.sqrt(BG_MAX / (w * h)); w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
       phase(T('aiWorking'));
       const mask = hasSel(it) ? await selAlphaStill(it, src, w, h, phase) : await ai.bgMask(src, w, h, p => { phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('aiWorking')); prog(it, p * 0.8, el(), '—'); }, m);
       if (cancelled) throw new Error('cancelado');
-      const outC = ai.applyMask(src, w, h, mask, fill);
-      type = fill ? 'image/jpeg' : 'image/png';
-      blob = await outC.convertToBlob({ type, quality: 0.92 });
-      name = base + T('sufNoBg') + '.' + EXT[type];
+      const outC = applyMask(src, w, h, mask, fill);
+      const k = fill ? keepFmt(it, ['jpg', 'png', 'webp', 'avif'], 'jpg') : keepFmt(it, ['webp', 'avif'], 'png');
+      type = IMG_MIME[k]; blob = await encodeImage(outC, k, !fill); name = outName(it, T('sufNoBg'), k);
       note = hasSel(it) ? T('bgNoteSel', { w, h, d: t(el()) }) : T('bgNote', { m: T(m === 'anime' ? 'bgAnime' : 'bgPhoto'), w, h, d: t(el()) });
     } else {
       const sc = +$('upScale').value, lim = upIn(w, h, sc);
@@ -2758,10 +2958,10 @@ async function runImg(it, sink) {
       if (lim.k < 1) { src = shrink(src, lim.w, lim.h); w = lim.w; h = lim.h; pre = ' ' + T('upReduced', { w, h }); }
       phase(T('aiUpscaling'));
       const outC = await ai.upscale(src, w, h, p => prog(it, p, el(), '—'), () => cancelled, sc, it.info.alpha);
-      type = EXT[it.file.type] ? it.file.type : 'image/png';
-      if (type === 'image/png' && !it.info.alpha && outC.width * outC.height > 12e6) type = 'image/jpeg';
-      blob = await outC.convertToBlob({ type, quality: 0.95 });
-      name = base + T('sufUp') + '.' + EXT[type];
+      let k = keepFmt(it, ['jpg', 'png', 'webp', 'avif'], it.info.alpha ? 'png' : 'jpg');
+      if (k === 'png' && !it.info.alpha && outC.width * outC.height > 12e6) k = 'jpg';
+      type = IMG_MIME[k]; blob = k === 'avif' ? await toAvif(outC, 50, it.info.alpha) : await outC.convertToBlob({ type, quality: 0.95 });
+      name = outName(it, T('sufUp'), k);
       note = T('upNote', { w: outC.width, h: outC.height, s: sc, d: t(el()) }) + pre;
     }
   }
@@ -2771,14 +2971,14 @@ async function runImg(it, sink) {
   return out;
 }
 // Busca la mejor calidad que entra en el peso; si no alcanza, achica la imagen
-async function imgCompress(src, w, h, tb, fmtSel, onP) {
-  const type = fmtSel === 'jpeg' ? 'image/jpeg' : fmtSel === 'png' ? 'image/png' : 'image/webp';
+async function imgCompress(src, w, h, tb, fmtSel, onP, alpha) {
+  const type = 'image/' + fmtSel, avif = fmtSel === 'avif';
   const cap = +$('imgMax').value; let k = cap ? Math.min(1, cap / Math.max(w, h)) : 1, n = 0, best = null;
   const enc = async (k, q) => {
     const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)), c = new OffscreenCanvas(W, H), cx = c.getContext('2d');
     if (type === 'image/jpeg') { cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); }
     cx.imageSmoothingQuality = 'high'; cx.drawImage(src, 0, 0, W, H);
-    const blob = await c.convertToBlob({ type, quality: q });
+    const blob = avif ? await toAvif(c, Math.round(55 + (0.9 - q) * 230), alpha) : await c.convertToBlob({ type, quality: q });
     onP && onP(Math.min(0.95, ++n / 14));
     return { blob, W, H, q: type === 'image/png' ? 0 : q, type };
   };
@@ -2794,6 +2994,21 @@ async function imgCompress(src, w, h, tb, fmtSel, onP) {
   }
   return best;
 }
+// En la animación casi siempre el mismo dibujo dura varios cuadros: se reconoce con una miniatura
+function thumb(src, n = 64) { const c = new OffscreenCanvas(n, n), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, n, n); return x.getImageData(0, 0, n, n).data; }
+function alike(a, b) { let s = 0; for (let i = 0; i < a.length; i++) { const d = Math.abs(a[i] - b[i]); if (d > 9) return false; s += d; } return s < a.length * 1.1; }
+// Aplica la máscara: fondo transparente o de un color ('#rrggbb')
+function applyMask(src, w, h, alpha, bg) {
+  const c = new OffscreenCanvas(w, h), cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(src, 0, 0, w, h);
+  const d = cx.getImageData(0, 0, w, h), p = d.data;
+  if (!bg) for (let i = 0, q = 3; i < alpha.length; i++, q += 4) p[q] = Math.min(p[q], alpha[i]);
+  else {
+    const B = [1, 3, 5].map(i => parseInt(bg.slice(i, i + 2), 16));
+    for (let i = 0, q = 0; i < alpha.length; i++, q += 4) { const a = alpha[i] / 255 * p[q + 3] / 255; for (let k = 0; k < 3; k++) p[q + k] = p[q + k] * a + B[k] * (1 - a); p[q + 3] = 255; }
+  }
+  cx.putImageData(d, 0, 0);
+  return c;
+}
 // GIF sin fondo: se procesa cada cuadro con el modelo
 async function gifSrcMasked(base, onProg, model = bgM(), fill = fillColor()) {
   const ai = await loadAI();
@@ -2805,7 +3020,7 @@ async function gifSrcMasked(base, onProg, model = bgM(), fill = fillColor()) {
       if (cancelled) throw new Error('cancelado');
       await base.draw(i, cx, W, H);
       const mask = await ai.bgMask(c, W, H, p => { if (p < 1) phase(T('aiDownloading', { p: Math.round(p * 100) })); }, model);
-      frames.push(await createImageBitmap(ai.applyMask(c, W, H, mask, fill)));
+      frames.push(await createImageBitmap(applyMask(c, W, H, mask, fill)));
       phase(T('gifBgFrame', { i: i + 1, n: base.n }));
       onProg((i + 1) / base.n);
     }
@@ -2816,14 +3031,14 @@ let aiGen = 0, aiTier = null;
 // avisa solo lo que importa antes de empezar: cuánto hay que descargar la primera vez y si este equipo va a tardar
 async function aiNote(job) {
   const el = $('aiNote'), useSel = SEL_JOBS.includes(job) && !!sel && handMode(sel), g = ++aiGen;
-  if (!(['bg', 'gifbg', 'up', 'vup', 'gifup'].includes(job) || (job === 'stk' && $('stkBg').value !== 'no'))) return show('aiNote', false);
+  if (!(['bg', 'gifbg', 'up', 'vup', 'gifup'].includes(job) || (job === 'stk' && $('stkBg').value !== 'no')) || (useSel && selWay !== 'ia' && !selNeedsAI(sel))) return show('aiNote', false);   // por color no hace falta ningún modelo
   const model = ['up', 'vup', 'gifup'].includes(job) ? 'up' : useSel ? 'samEnc' : job === 'stk' ? $('stkBg').value : bgM();
   let cached = false, tr = null;
   try { const ai = await loadAI(); cached = await ai.isModelCached(model); tr = await ai.tier(); } catch (e) {}
   if (g !== aiGen) return;
   const changed = !!tr && (!aiTier || aiTier.fast !== tr.fast); aiTier = tr;
   if (tr && $('aiMode').value !== tr.mode) { $('aiMode').value = tr.mode; paintSegs(); }
-  el.textContent = [cached ? '' : T('aiNoteDl', { s: model === 'up' ? '5 MB' : useSel ? '45 MB' : '84 MB' }), tr && !tr.gpu ? T('aiNoteSlow') : ''].filter(Boolean).join(' ');
+  el.textContent = [cached ? '' : T('aiNoteDl', { s: model === 'up' ? '5 MB' : useSel ? '37 MB' : '84 MB' }), tr && !tr.gpu ? T('aiNoteSlow') : ''].filter(Boolean).join(' ');
   show('aiNote', !!el.textContent);
   if (changed) plan();
 }
@@ -2833,281 +3048,348 @@ $('aiMode').addEventListener('change', async () => {
   if (now) { aiTier = null; render(); }
 });
 
-// ---------- elegir a mano qué se queda (Segment Anything) ----------
-// Las marcas se guardan por cuadro (imagen: 0; GIF: número de cuadro; video: milisegundo) en coordenadas
-// 0–1 del cuadro completo, así sirven aunque después se recorte una zona.
+// ---------- elegir a mano qué se queda (las cuentas están en seleccion.js) ----------
+// Las marcas se guardan por cuadro (imagen: 0; GIF: número de cuadro; video: milisegundo) en coordenadas 0–1 del cuadro
+// completo, así sirven aunque después se recorte una zona. Lo calculado (it.sc) sale de las marcas: se puede tirar.
 const SEL_JOBS = ['bg', 'gifbg', 'stk'];
-let selTool = 1, selView = null, selGen = 0, selBusy = false;
+let selTool = 1, selWay = 'ia', selView = null, selP = null, markId = 0;
+const loadSel = () => selP || (selP = import('./seleccion.js' + VQ).catch(e => { selP = null; throw e; }));
 // "A mano" es una forma más de quitar el fondo (junto a las automáticas)
 const handMode = it => { const j = jobOf(it); return j === 'stk' ? $('stkBg').value === 'hand' : (j === 'bg' || j === 'gifbg') && $('bgModel').value === 'hand'; };
 const selOn = it => !!it && !it.restored && SEL_JOBS.includes(jobOf(it)) && handMode(it) && !!it.info && !mergeOn();
+const marksOf = (it, key) => (it.sel && it.sel.marks[key]) || [];
 const hasMarks = it => !!it && !!it.sel && Object.values(it.sel.marks).some(a => a.length);
 const hasSel = it => hasMarks(it) && handMode(it);
 const bgM = () => $('bgModel').value === 'hand' ? 'bg' : $('bgModel').value;
 const selKeys = it => hasMarks(it) ? Object.keys(it.sel.marks).filter(k => it.sel.marks[k].length).map(Number).sort((a, b) => a - b) : [];
 const selMulti = it => it.kind === 'video' || (it.kind === 'gif' && it.info.n > 1);
-const selDims = it => { const W0 = it.info.w, H0 = it.info.h, k = Math.min(1, 1024 / Math.max(W0, H0)); return { W0, H0, W: Math.max(1, Math.round(W0 * k)), H: Math.max(1, Math.round(H0 * k)) }; };
-// cuadro completo a ≤ 1024 px (lo que se ve en el editor)
+// el modelo hace falta para las piezas y para seguir lo pintado de un cuadro a otro; con solo colores, no
+const selNeedsAI = it => Object.values((it.sel || { marks: {} }).marks).flat().some(m => m.t === 'ia' || (m.t === 'pinta' && selMulti(it)));
+// lo que se ve y se marca: la zona recortada (o todo el cuadro) a ≤ 1024 px
+const selRect = it => ctxOf(it).crop || { x: 0, y: 0, w: it.info.w, h: it.info.h };
+const selDims = it => { const r = selRect(it), k = Math.min(1, 1024 / Math.max(r.w, r.h)); return { r, W: Math.max(1, Math.round(r.w * k)), H: Math.max(1, Math.round(r.h * k)) }; };
 async function selFrame(it, key) {
-  const { W, H } = selDims(it), c = new OffscreenCanvas(W, H), cx = c.getContext('2d');
+  const { r, W, H } = selDims(it), c = new OffscreenCanvas(W, H), cx = c.getContext('2d', { willReadFrequently: true });
   cx.imageSmoothingQuality = 'high';
-  if (it.kind === 'img') cx.drawImage(it.info.bmp, 0, 0, W, H);
-  else if (it.kind === 'gif') { const { image } = await it.info.dec.decode({ frameIndex: key }); cx.drawImage(image, 0, 0, W, H); image.close(); }
+  if (it.kind === 'img') cx.drawImage(it.info.bmp, r.x, r.y, r.w, r.h, 0, 0, W, H);
+  else if (it.kind === 'gif') { const { image } = await it.info.dec.decode({ frameIndex: key }); cx.drawImage(image, r.x, r.y, r.w, r.h, 0, 0, W, H); image.close(); }
   else {
     const input = mkInput(it.file);
-    try { const v = await input.getPrimaryVideoTrack(), sink = new M.CanvasSink(v, { width: W, height: H, fit: 'fill', poolSize: 1 }), fr = await sink.getCanvas(key / 1000); if (fr) cx.drawImage(fr.canvas, 0, 0, W, H); }
+    try { const v = await input.getPrimaryVideoTrack(), sink = new M.CanvasSink(v, { width: W, height: H, fit: 'fill', crop: ctxOf(it).crop ? cropOpt(r) : undefined, poolSize: 1 }), fr = await sink.getCanvas(key / 1000); if (fr) cx.drawImage(fr.canvas, 0, 0, W, H); }
     finally { try { input.dispose(); } catch (e) {} }
   }
   return c;
 }
-// de coordenadas 0–1 del cuadro completo a píxeles del cuadro de trabajo (que puede venir recortado)
-function selTf(it, crop, w, h) {
-  const { W0, H0 } = selDims(it), r = crop || { x: 0, y: 0, w: W0, h: H0 }, sx = w / r.w, sy = h / r.h;
-  const f = p => [(p[0] * W0 - r.x) * sx, (p[1] * H0 - r.y) * sy];
-  f.s = Math.max(W0, H0) * Math.min(sx, sy);   // para el grosor del pincel
-  return f;
-}
-// Puntos dentro de la máscara del cuadro anterior: así el modelo sigue al personaje en el cuadro siguiente
-function selFollowPts(alpha, w, h, inv) {
-  const st = Math.max(4, Math.round(Math.max(w, h) / 10)), d = Math.max(2, st >> 1), pts = [];
-  const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h ? (inv ? 255 - alpha[y * w + x] : alpha[y * w + x]) : 0;
-  for (let y = st >> 1; y < h; y += st) for (let x = st >> 1; x < w; x += st) if (at(x, y) > 220 && at(x - d, y) > 200 && at(x + d, y) > 200 && at(x, y - d) > 200 && at(x, y + d) > 200) pts.push({ x, y, l: 1 });
-  if (pts.length > 10) { const k = pts.length / 10; return Array.from({ length: 10 }, (_, i) => pts[Math.floor(i * k)]); }
-  if (!pts.length) { let sx = 0, sy = 0, n = 0; for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (at(x, y) > 128) { sx += x; sy += y; n++; } if (n) pts.push({ x: sx / n, y: sy / n, l: 1 }); }
-  return pts;
-}
-// Calcula la máscara (alfa 0–255, w×h) con las marcas de un cuadro. st y extra: lo que salió en el cuadro anterior y
-// puntos dentro de esa pieza, para seguirla. Lo normal es buscar la pieza verde y que se vaya lo demás; con solo marcas
-// rojas, o si lo verde no forma una pieza clara (un cielo, una pared), se busca la pieza roja y se queda lo demás (inv).
-async function selCompute(ai, E, src, w, h, acts, tf, st, extra) {
-  let pts = [];
-  for (const a of acts) { const P = a.pts.map(tf), step = Math.max(1, Math.floor(P.length / 6)); for (let i = 0; i < P.length; i += step) pts.push({ x: P[i][0], y: P[i][1], l: a.l }); }
-  if (extra) pts = pts.concat(extra);
-  if (pts.length > 48) { const k = pts.length / 48; pts = Array.from({ length: 48 }, (_, i) => pts[Math.floor(i * k)]); }
-  if (!pts.length) return null;
-  const green = pts.some(p => p.l), flip = () => pts.map(p => ({ ...p, l: p.l ? 0 : 1 }));
-  let inv = st ? !!st.inv : !green, r = await ai.samMask(E, !st && inv ? flip() : pts, st && st.low);
-  if (!st && green && r.firm < 0.8 && pts.some(p => !p.l)) { const q = await ai.samMask(E, flip()); if (q.firm > r.firm + 0.1) { r = q; inv = true; } }
-  if (inv) for (let i = 0; i < r.prob.length; i++) r.prob[i] = 1 - r.prob[i];
-  const alpha = ai.refineMask(src, w, h, r.prob);
-  // lo pintado manda: el pincel rojo borra; el centro del trazo verde siempre se queda
-  const strokes = acts.filter(a => a.stroke);
-  if (strokes.length) {
-    const c = new OffscreenCanvas(w, h), cx = c.getContext('2d', { willReadFrequently: true });
-    cx.lineCap = cx.lineJoin = 'round';
-    for (const a of strokes) {
-      const P = a.pts.map(tf); cx.strokeStyle = a.l ? 'rgb(0,255,0)' : 'rgb(255,0,0)'; cx.lineWidth = Math.max(2, a.r * tf.s * (a.l ? 1 : 2));
-      cx.beginPath(); cx.moveTo(P[0][0], P[0][1]); for (const p of P) cx.lineTo(p[0], p[1]); cx.stroke();
-    }
-    const d = cx.getImageData(0, 0, w, h).data;
-    for (let i = 0, p = 0; i < alpha.length; i++, p += 4) if (d[p + 3] > 100) { if (d[p] > 127) alpha[i] = 0; else if (d[p + 1] > 127) alpha[i] = 255; }
+// lo calculado de este archivo: los cuadros abiertos (keys) y las máscaras ya hechas de los demás (seen)
+function selCache(it) { const r = selRect(it), geo = [r.x, r.y, r.w, r.h].join(); if (!it.sc || it.sc.geo !== geo) it.sc = { geo, keys: new Map(), seen: new Map(), revs: new Map(), B: null }; return it.sc; }
+async function selKey(it, key) {
+  const C = selCache(it); let K = C.keys.get(key);
+  if (K) { C.keys.delete(key); C.keys.set(key, K); }   // el último que se usó, al final
+  else {
+    const cv = await selFrame(it, key), w = cv.width, h = cv.height;
+    K = { key, cv, px: cv.getContext('2d').getImageData(0, 0, w, h).data, E: { w, h, k: 1024 / Math.max(w, h), emb: null }, done: [], st: [], q: Promise.resolve() };
+    C.keys.set(key, K);
+    // los cuadros que solo se miraron, y lo más pesado de los marcados, no se guardan todos
+    for (const [k, o] of C.keys) if (C.keys.size > 8 && o !== K && !marksOf(it, k).length) C.keys.delete(k);
+    [...C.keys.values()].slice(0, -(phone ? 2 : 5)).forEach(o => { o.E.emb = null; o.embP = null; });
   }
-  return { alpha, low: r.low, inv };
+  return K;
 }
-// sigue la pieza de st en un cuadro sin marcas; los toques contrarios del cuadro marcado más cercano también cuentan
-const selFollow = (ai, E, src, w, h, it, key, tf, st) => selCompute(ai, E, src, w, h, [], tf, st, selFollowPts(st.alpha, w, h, st.inv).concat(selNeg(it, key, tf, !!st.inv)));
-const selNeg = (it, key, tf, inv) => { const a = it.sel && it.sel.marks[key]; return a ? a.filter(x => !!x.l === inv && !x.stroke).map(x => { const p = tf(x.pts[0]); return { x: p[0], y: p[1], l: 0 }; }) : []; };
+// lo que ve el modelo en ese cuadro (es lo que tarda: se hace una vez)
+const selEmb = (K, onP) => K.E.emb ? Promise.resolve() : K.embP || (K.embP = (async () => { const ai = await loadAI(); await ai.samReady(p => onP && onP(p < 1 ? T('selDl', { p: Math.round(p * 100) }) : T('selPreparing'))); onP && onP(T('selPreparing')); K.E.emb = (await ai.samEmbed(K.cv, K.E.w, K.E.h)).emb; })().finally(() => { K.embP = null; }));
+// Los marcados más cercanos, antes y después, entre los que se empezaron a marcar antes que este (b: en qué orden)
+const selBorn = (it, k) => { const m = marksOf(it, k)[0]; return m ? m.b : Infinity; };
+const selNear = (it, key) => { const b = selBorn(it, key), o = selKeys(it).filter(k => k !== key && selBorn(it, k) < b); return [o.filter(k => k < key).pop(), o.find(k => k > key)]; };
+// la versión de un cuadro marcado: cambia con sus marcas y con las de los cuadros de los que parte
+function selRev(it, key, memo = new Map()) {
+  if (!memo.has(key)) {
+    const { revs } = selCache(it), s = [key, ...selNear(it, key).map(k => k === undefined ? '' : k + ':' + selRev(it, k, memo)), marksOf(it, key).map(m => m.id).join('.')].join('|');
+    if (!revs.has(s)) revs.set(s, revs.size + 1); memo.set(key, revs.get(s));
+  }
+  return memo.get(key);
+}
+// De dónde parte un cuadro: vacío si es el primero que se marca; si no, de lo que se ve en él, que sigue a los otros
+// marcados. Así una corrección cambia solo lo que se toca
+async function selBase(it, K, onP) {
+  const se = await loadSel(), near = selNear(it, K.key), id = near.map(k => k === undefined ? '' : k + ':' + selRev(it, k)).join('|');
+  if (K.base && K.base.id === id) return K.base;
+  if (id === '|') return K.base = { id, S: se.start(K.E) };
+  const need = selNeedsAI(it), C = selCache(it), say = s => s && onP && onP(s), R = [];
+  for (const k of near) R.push(k === undefined ? null : await selRef(it, k, need, say));
+  const [A, B] = R, key = A || B, list = key.S.hues, o = C.seen.get(segId(A, B))?.get(K.key); let S;
+  if (o) S = { ...se.from(K.E, o.alpha, o.w, o.h), zs: list.length ? se.hues(se.start(K.E), K.px, list, selZones(se, key.S, K.E.w, K.E.h)).zs : [] };   // ya se hizo: tal cual quedó
+  else {
+    if (need) { await selEmb(K, onP); K.F = K.F || se.feats(K.E, C.B); }   // en celulares lo pesado se suelta: se vuelve a sacar
+    S = await selFollow(se, need ? await loadAI() : null, K.E, K.px, need ? K.F : null, A, B, null);
+  }
+  return K.base = { id, S: { ...S, n: 1, all: key.S.all, zs: null, hues: list.map((q, i) => ({ ...q, z: S.zs[i] })) } };
+}
+// La selección de un cuadro marcado. Solo se calculan las marcas nuevas: al deshacer se vuelve a la anterior, tal cual
+async function selState(it, K, onP) {
+  const base = await selBase(it, K, onP);
+  return K.q = K.q.catch(() => {}).then(async () => {
+    const se = await loadSel(), { r, W } = selDims(it), k = W / r.w, I = it.info; let S;
+    if (K.st[0] !== base.S) { K.st = [base.S]; K.done = []; }
+    for (;;) {
+      const acts = marksOf(it, K.key); let i = 0; while (i < acts.length && K.done[i] === acts[i] && K.st[i + 1]) i++;
+      K.done.length = i; K.st.length = i + 1;
+      S = K.st[i]; if (i >= acts.length) return S;
+      const m = acts[i]; let ai = null;
+      if (m.t === 'ia') { await selEmb(K, onP); ai = await loadAI(); onP && onP(T('selWorking')); }
+      S = await se.add(ai, S, { ...m, r: m.r * Math.max(I.w, I.h) * k, pts: m.pts.map(p => ({ x: (p[0] * I.w - r.x) * k, y: (p[1] * I.h - r.y) * k })) }, K.px);
+      if (marksOf(it, K.key)[i] !== m) continue;   // mientras tanto se deshizo o se cambió
+      K.done[i] = m; K.st[i + 1] = S; onP && onP('', S);
+    }
+  });
+}
+// Lo que sirve para llevar un cuadro marcado a los demás. B: las direcciones con las que se comparan todos
+async function selRef(it, key, need, onP) {
+  const se = await loadSel(), C = selCache(it), K = await selKey(it, key), S = await selState(it, K, onP);
+  if (need && !K.F) { await selEmb(K, onP); if (!C.B) C.B = se.basis(K.E); K.F = se.feats(K.E, C.B); }
+  if (!K.th) K.th = thumb(K.cv);
+  const P = se.labels(S);
+  return { t: key, K, S, F: K.F, P, w: K.base.id === '|' ? null : se.changed(P, se.labels(K.base.S)), th: K.th, rev: selRev(it, key), b: selBorn(it, key) };
+}
+const selZones = (se, S, w, h) => S.zs || S.hues.map(q => se.fit(q.z, S.E.w, S.E.h, w, h));
+// La selección de un cuadro sin marcas: A = el marcado de antes, B = el de después, prev = el anterior ya hecho
+async function selFollow(se, ai, E, px, F, A, B, prev) {
+  const near = prev || A || B, key = A || B, list = key.S.hues;
+  let S = F ? await se.follow(ai, E, F, [A, B, prev].filter(Boolean)) : se.start(E, key.S.all);
+  if (list.length) S = se.hues(S, px, list, prev && prev.zs ? prev.zs : selZones(se, near.S || key.S, E.w, E.h));
+  return S;
+}
+const pickRefs = (R, t) => [R.filter(r => r.t <= t + 0.6).pop() || null, R.find(r => r.t > t + 0.6) || null];
+const segId = (A, B) => (A ? A.t + ':' + A.rev : '') + '|' + (B ? B.t + ':' + B.rev : '');
 // Imagen fija: alfa del tamaño w×h
 async function selAlphaStill(it, src, w, h, onP) {
-  const ai = await loadAI();
-  await ai.samReady(p => onP && onP(p < 1 ? T('selDl', { p: Math.round(p * 100) }) : T('selWorking')));
-  const k = Math.min(1, 1024 / Math.max(w, h)), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
-  const c = shrink(src, W, H), key = selKeys(it)[0] || 0;
-  const E = await ai.samEmbed(c, W, H), r = await selCompute(ai, E, c, W, H, it.sel.marks[key] || [], selTf(it, ctxOf(it).crop, W, H));
-  if (!r) return null;
-  const m = new OffscreenCanvas(W, H), mx = m.getContext('2d'), id = mx.createImageData(W, H);
-  for (let i = 0, p = 0; i < r.alpha.length; i++, p += 4) { id.data[p] = id.data[p + 1] = id.data[p + 2] = 255; id.data[p + 3] = r.alpha[i]; }
-  mx.putImageData(id, 0, 0);
-  const big = new OffscreenCanvas(w, h), bx = big.getContext('2d', { willReadFrequently: true }); bx.imageSmoothingQuality = 'high'; bx.drawImage(m, 0, 0, w, h);
-  const d = bx.getImageData(0, 0, w, h).data, alpha = new Uint8ClampedArray(w * h);
-  for (let i = 0, p = 3; i < alpha.length; i++, p += 4) alpha[i] = d[p];
-  return alpha;
+  const se = await loadSel(), K = await selKey(it, selKeys(it)[0] || 0), S = await selState(it, K, s => s && onP && onP(s));
+  const c = new OffscreenCanvas(w, h), cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(src, 0, 0, w, h);
+  return se.alpha(S, K.px, cx.getImageData(0, 0, w, h).data, w, h);
 }
-// GIF o video: cada cuadro con lo marcado; los cuadros sin marcas siguen al anterior
-// keyOf(i): la marca que corresponde al cuadro i (o null)
-async function gifSrcSelected(base, it, onProg, fill, keyOf) {
-  const ai = await loadAI();
-  await ai.samReady(p => phase(p < 1 ? T('selDl', { p: Math.round(p * 100) }) : T('selWorking')));
+// GIF o video: cada cuadro sigue a los marcados. tOf(i): a qué momento (en las unidades de las marcas) corresponde el cuadro i
+async function gifSrcSelected(base, it, onProg, fill, tOf) {
+  const se = await loadSel(), need = selNeedsAI(it), ai = need ? await loadAI() : null, C = selCache(it), n = base.n, frames = new Array(n);
   const k = Math.min(1, 640 / Math.max(base.w, base.h)), W = Math.max(2, Math.round(base.w * k)), H = Math.max(2, Math.round(base.h * k));
-  const crop = ctxOf(it).crop, tf = selTf(it, crop, W, H), n = base.n, frames = new Array(n);
-  const keys = selKeys(it), nearKey = i => keyOf(i) ?? keys.reduce((a, b) => Math.abs(b - keyOf.t(i)) < Math.abs(a - keyOf.t(i)) ? b : a);
-  const c = new OffscreenCanvas(W, H), cx = c.getContext('2d', { willReadFrequently: true });
-  let first = -1, lead = null; for (let i = 0; i < n; i++) if (keyOf(i) !== null) { first = i; break; }
-  if (first < 0) {   // lo marcado quedó fuera del trozo: se busca la pieza en su cuadro, y el extremo más cercano la sigue desde ahí
-    const gap = i => Math.abs(nearKey(i) - keyOf.t(i)); first = gap(0) <= gap(n - 1) ? 0 : n - 1;
-    const k0 = nearKey(first), F = await selFrame(it, k0), q = F.width / it.info.w, r = crop || { x: 0, y: 0, w: it.info.w, h: it.info.h };
-    cx.clearRect(0, 0, W, H); cx.drawImage(F, r.x * q, r.y * q, r.w * q, r.h * q, 0, 0, W, H);
-    lead = await selCompute(ai, await ai.samEmbed(c, W, H), c, W, H, it.sel.marks[k0], tf);
-  }
+  const c = new OffscreenCanvas(W, H), cx = c.getContext('2d', { willReadFrequently: true }), R = [], made = [];
+  for (const key of selKeys(it)) { if (cancelled) throw new Error('cancelado'); R.push(await selRef(it, key, need, s => s && phase(s))); }
+  // las máscaras de marcas que ya cambiaron no sirven
+  const ok = new Set([null, ...R].flatMap((a, i) => segId(a, R[i] || null))); for (const id of [...C.seen.keys()]) if (!ok.has(id)) C.seen.delete(id);
   let done = 0;
-  const one = async (i, st) => {
+  const one = async (i, prev) => {
     if (cancelled) throw new Error('cancelado');
     await base.draw(i, cx, W, H);
-    const E = await ai.samEmbed(c, W, H), kk = keyOf(i);
-    let r = kk !== null ? await selCompute(ai, E, c, W, H, it.sel.marks[kk], tf) : null;
-    if (!r && st) r = await selFollow(ai, E, c, W, H, it, nearKey(i), tf, st);
-    if (!r && st) r = st;
-    if (!r) r = { alpha: new Uint8ClampedArray(W * H).fill(255), low: null };
-    frames[i] = await createImageBitmap(ai.applyMask(c, W, H, r.alpha, fill));
+    const px = cx.getImageData(0, 0, W, H).data, th = thumb(c), t = tOf(i), [A, B] = pickRefs(R, t), id = segId(A, B), kept = C.seen.get(id) || C.seen.set(id, new Map()).get(id);
+    let x = null, r = R.filter(r => alike(r.th, th)).sort((a, b) => b.b - a.b)[0], o = kept.get(Math.round(t));
+    if (r) { r.zs = r.zs || selZones(se, r.S, W, H); x = { alpha: r.a || (r.a = se.alpha(r.S, r.K.px, px, W, H)), F: r.F, P: r.P, zs: r.zs }; }   // el mismo dibujo que uno marcado
+    else if (o && o.w === W && o.h === H) x = o;
+    else if (!(x = made.find(m => m.id === id && alike(m.th, th)))) {
+      const E = { w: W, h: H, k: 1024 / Math.max(W, H), emb: null }; let F = null;
+      if (need) { E.emb = (await ai.samEmbed(c, W, H)).emb; F = se.feats(E, C.B); }
+      const S = await selFollow(se, ai, E, px, F, A, B, prev && prev.id === id && (prev.F || !need) ? prev : null);
+      x = { alpha: se.alpha(S, px, px, W, H), F, P: S.P, zs: S.zs, th };
+    }
+    x = { ...x, id, th, w: W, h: H }; made.push(x); if (made.length > (phone ? 12 : 40)) made.shift();
+    kept.set(Math.round(t), { alpha: x.alpha, w: W, h: H });
+    frames[i] = await createImageBitmap(applyMask(c, W, H, x.alpha, fill));
     phase(T('selFrame', { i: ++done, n })); onProg(done / n);
-    return r;
+    if (done % 8 === 0) await tick();
+    return x;
   };
   try {
     // desde el primer cuadro marcado hacia adelante, y después hacia atrás
-    let st = lead, firstSt = null;
-    for (let i = first; i < n; i++) { st = await one(i, st); if (i === first) firstSt = st; }
-    st = firstSt; for (let i = first - 1; i >= 0; i--) st = await one(i, st);
+    let first = 0; while (first < n && tOf(first) < R[0].t - 0.6) first++;
+    let p = null; for (let i = first; i < n; i++) p = await one(i, p);
+    p = null; for (let i = first - 1; i >= 0; i--) p = await one(i, p);
   } catch (e) { frames.forEach(f => f && f.close()); throw e; }
   return { ...base, n, w: W, h: H, alpha: !fill, draw: async (i, cx2, w2, h2) => { cx2.clearRect(0, 0, w2, h2); cx2.drawImage(frames[i], 0, 0, w2, h2); }, close: () => { frames.forEach(f => f && f.close()); base.close && base.close(); } };
 }
 
 // ---- el editor ----
 const selOpen = () => !$('selBody').classList.contains('hidden');
-function selKeyRange(it) {
-  if (it.kind === 'gif') { const I = ctxOf(it).info, o = I.off || 0; return { min: o, max: o + I.n - 1, step: 1 }; }
-  if (it.kind === 'video') { const X = ctxOf(it); return { min: Math.round(X.a * 1000), max: Math.round(Math.min(X.b, X.a + (jobOf(it) === 'stk' ? STK.secs : 1e9)) * 1000), step: 40 }; }
-  return { min: 0, max: 0, step: 1 };
+const stkFps = () => { const q = (STK_Q[stkOpt().q] || STK_Q.media).fps; return phone && !(aiTier && aiTier.fast) ? Math.min(q, 10) : q; };
+// por qué cuadros se puede pasar: en un video, por los mismos que se van a usar
+function selGrid(it) {
+  const X = ctxOf(it), keys = selKeys(it);
+  if (it.kind === 'gif') { const o = X.info.off || 0; return { n: X.info.n, at: i => i + o, of: k => k - o }; }
+  if (it.kind !== 'video') return { n: 1, at: () => 0, of: () => 0 };
+  const f = stkFps(), t = i => (X.a + i / f) * 1000;
+  return { n: Math.max(2, Math.floor(Math.min(X.dur, STK.secs) * f)), at: i => keys.find(k => Math.abs(k - t(i)) <= 500 / f) ?? Math.round(t(i)), of: k => Math.round((k / 1000 - X.a) * f) };
 }
+const selLbl = it => { $('selTLbl').textContent = it.kind === 'gif' ? T('selFrameN', { i: it.selKey + 1, n: it.info.n }) : tPrec(it.selKey / 1000, 2); };
+// En pantallas chicas el editor ocupa toda la pantalla; se sale con «Aceptar» o con «atrás»
+const SMALL = matchMedia('(max-width:899px), (max-height:520px)');
+let selCW = null;
+function selFull(on) {
+  if (document.body.classList.contains('marking') === on) return;
+  document.body.classList.toggle('marking', on); tipHide();
+  if (on && window.CloseWatcher) try { selCW = new CloseWatcher(); selCW.onclose = () => { selCW = null; selClose(); }; } catch (e) {}
+  if (!on && selCW) { const c = selCW; selCW = null; c.onclose = null; c.destroy(); }
+}
+SMALL.addEventListener('change', () => renderSel());
 function renderSel() {
   const it = sel, on = selOn(it);
-  show('selbox', on);
+  show('selbox', on); selFull(on && selOpen() && SMALL.matches);
   if (!on) return;
-  const keys = selKeys(it), multi = selMulti(it);
+  const keys = selKeys(it), multi = selMulti(it), { r } = selDims(it), open = selOpen();
   $('selSum').textContent = !keys.length ? '' : !multi ? T('selSumOn') : keys.length === 1 ? T('selSumMulti1') : T('selSumMulti', { n: keys.length });
   $('selToggle').textContent = T(keys.length ? 'selEdit' : 'selOpen');
-  $('selStage').style.setProperty('--ar', (it.info.w / it.info.h).toFixed(4));
-  $('selToggle').setAttribute('aria-expanded', selOpen());
-  $('selToggle').classList.toggle('hidden', selOpen());
-  pressGroup('selTools', 'tool', String(selTool));
-  $('selFrameRow').classList.toggle('hidden', !multi);
-  $('selUndo').disabled = busy || selBusy || !keys.length; $('selClear').disabled = busy;
+  $('selToggle').setAttribute('aria-expanded', open); $('selToggle').classList.toggle('hidden', open); $('selToggle').classList.toggle('dark', !keys.length);
+  $('selStage').style.setProperty('--ar', (r.w / r.h).toFixed(4));
+  pressGroup('selTools', 'tool', String(selTool)); pressGroup('selWays', 'way', selWay);
+  $('selHint').textContent = T('selHint_' + selWay);
+  show('selFrameRow', multi);
   if (multi) {
-    const R = selKeyRange(it), r = $('selT');
-    r.min = R.min; r.max = R.max; r.step = R.step; r.disabled = busy;
-    if (it.selKey == null || it.selKey < R.min || it.selKey > R.max) it.selKey = keys.find(k => k >= R.min && k <= R.max) ?? R.min;
-    r.value = it.selKey;
-    $('selTLbl').textContent = it.kind === 'gif' ? T('selFrameN', { i: it.selKey + 1, n: it.info.n }) : tPrec(it.selKey / 1000);
+    const G = selGrid(it), R = $('selT'); R.min = 0; R.max = G.n - 1; R.step = 1; R.disabled = busy;
+    if (it.selKey == null || G.of(it.selKey) < 0 || G.of(it.selKey) > G.n - 1) it.selKey = keys.find(k => G.of(k) >= 0 && G.of(k) < G.n) ?? G.at(0);
+    R.value = G.of(it.selKey); selLbl(it);
     const near = keys.length ? keys.reduce((a, b) => Math.abs(b - it.selKey) < Math.abs(a - it.selKey) ? b : a) : null;
-    $('selKeysNote').textContent = !keys.length ? T('selKeysNone') : keys.includes(it.selKey) ? T('selKeyHere') : T('selKeyFollow', { f: it.kind === 'gif' ? '#' + (near + 1) : tPrec(near / 1000) });
+    $('selKeysNote').textContent = !keys.length ? T('selKeysNone') : keys.includes(it.selKey) ? T('selKeyHere') : T('selKeyFollow', { f: it.kind === 'gif' ? '#' + (near + 1) : tPrec(near / 1000, 2) });
   } else it.selKey = 0;
-  if (selOpen() && (!selView || selView.it !== it || selView.key !== it.selKey)) selLoad();
+  renderSelBtns();
+  if (open && (!selView || selView.it !== it || selView.key !== it.selKey || selView.geo !== selCache(it).geo)) selLoad();
 }
-const selStatus = s => { $('selStatus').textContent = s || ''; $('selStatus').classList.toggle('hidden', !s); };
+function renderSelBtns() {
+  const it = sel; if (!it) return;
+  $('selUndo').disabled = $('selClear').disabled = busy || !selKeys(it).length;
+  show('selBrushRow', selWay === 'pinta');
+  // «Parecido» corrige el último color tocado en este cuadro
+  const m = marksOf(it, it.selKey || 0).at(-1), v = selView; show('selTolRow', selWay === 'color' && !!m && m.t === 'color');
+  if (m && m.t === 'color' && document.activeElement !== $('selTol')) $('selTol').value = m.tol ?? (v && v.S && v.S.tol) ?? 20;
+}
+const selStatus = s => { $('selStatus').textContent = s || ''; show('selStatus', !!s); };
 async function selLoad() {
-  const it = sel, key = it.selKey || 0, g = ++selGen;
-  selView = { it, key, cv: null };
-  selBusy = true; renderSelBtns();
-  try {
-    selStatus(T('selLoading'));
-    const ai = await loadAI();
-    await ai.samReady(p => { if (g === selGen) selStatus(p < 1 ? T('selDl', { p: Math.round(p * 100) }) : T('selPreparing')); });
-    const cv = await selFrame(it, key); if (g !== selGen) return;
-    const { W, H } = selDims(it);
-    selView.cv = cv; selView.W = W; selView.H = H; selView.alpha = null;
-    selDraw();
-    selStatus(T('selPreparing'));
-    selView.E = await ai.samEmbed(cv, W, H); if (g !== selGen) return;
-    await selUpdate(g);
-    selStatus('');
-  } catch (e) { console.error(e); if (g === selGen) selStatus(T('selFailed')); }
-  finally { if (g === selGen) { selBusy = false; renderSelBtns(); } }
+  const it = sel, v = { it, key: it.selKey || 0, geo: selCache(it).geo, K: null, S: null, alpha: null };
+  if (!selView || selView.it !== it || selView.geo !== v.geo) zoomSet(1);
+  selView = v; selStatus(T('selLoading'));
+  try { v.K = await selKey(it, v.key); } catch (e) { console.error(e); if (selView === v) selStatus(T('selFailed')); return; }
+  if (selView !== v) return;
+  selStatus(''); selDraw(); selRun();
 }
-function renderSelBtns() { const k = sel && selKeys(sel).length; $('selUndo').disabled = busy || selBusy || !k; }
-// recalcula la máscara del cuadro que se ve (si no tiene marcas, una vista previa de cómo lo sigue)
-async function selUpdate(g) {
-  const v = selView; if (!v || !v.E) return;
-  const ai = await loadAI(), it = v.it, tf = selTf(it, null, v.W, v.H), acts = (it.sel && it.sel.marks[v.key]) || [];
-  let r = null;
-  if (acts.length) r = await selCompute(ai, v.E, v.cv, v.W, v.H, acts, tf);
-  else if (hasMarks(it) && selMulti(it)) {
-    // vista previa: lo marcado en el cuadro más cercano, seguido hasta aquí
-    const keys = selKeys(it), near = keys.reduce((a, b) => Math.abs(b - v.key) < Math.abs(a - v.key) ? b : a);
-    if (!v.near || v.near.key !== near) {
-      const ncv = await selFrame(it, near), nE = await ai.samEmbed(ncv, v.W, v.H);
-      v.near = { key: near, r: await selCompute(ai, nE, ncv, v.W, v.H, it.sel.marks[near], tf) };
-    }
-    if (v.near.r) r = await selFollow(ai, v.E, v.cv, v.W, v.H, it, near, tf, v.near.r);
-  }
-  if (g !== undefined && g !== selGen) return;
-  v.alpha = r ? r.alpha : null;
-  selDraw();
+// Pone al día lo que se ve: hace las marcas que faltan (se puede seguir tocando mientras tanto) o, si el cuadro no tiene
+// marcas, muestra cómo sigue a los marcados
+let selBusy = false, selAgain = false;
+async function selRun() {
+  if (selBusy) { selAgain = true; return; }
+  selBusy = true;
+  do {
+    selAgain = false; const v = selView; if (!v || !v.K) break;
+    const say = s => { if (selView === v) selStatus(s); };
+    try {
+      if (marksOf(v.it, v.key).length) await selState(v.it, v.K, (s, S) => S ? selMask(v, S) : say(s)).then(S => { if (v.S !== S || !v.alpha) return selMask(v, S); });
+      else if (hasMarks(v.it) && selMulti(v.it)) { const { S } = await selBase(v.it, v.K, say); if (selView === v && v.S !== S) await selMask(v, S); }
+      else { v.S = v.alpha = null; selDraw(); if (selWay === 'ia') await selEmb(v.K, say); }
+      say('');
+    } catch (e) { console.error(e); if (!selAgain && selView === v) { selStatus(T('selFailed')); setTimeout(() => { if (selView === v && !selBusy) selStatus(''); }, 5000); } }
+  } while (selAgain);
+  selBusy = false; renderSelBtns();
+}
+async function selMask(v, S) {
+  const se = await loadSel(), { w, h } = v.K.E; if (selView !== v) return;
+  v.S = S; v.alpha = se.alpha(S, v.K.px, v.K.px, w, h); v.aw = w; v.ah = h; selDraw(); renderSelBtns();
 }
 function selDraw() {
-  const v = selView, cv = $('selCv'); if (!v || !v.cv) return;
-  cv.width = v.W; cv.height = v.H;
-  const x = cv.getContext('2d');
-  x.drawImage(v.cv, 0, 0);
+  const v = selView, cv = $('selCv'); if (!v || !v.K) return;
+  const { w: W, h: H } = v.K.E, x = cv.getContext('2d'); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  x.globalAlpha = 1; x.drawImage(v.K.cv, 0, 0);
   if (v.alpha) {
     // lo que se quita se ve oscuro y rojizo
-    const o = x.getImageData(0, 0, v.W, v.H), d = o.data;
-    for (let i = 0, p = 0; i < v.alpha.length; i++, p += 4) { const a = 1 - v.alpha[i] / 255; if (a > 0.02) { d[p] = d[p] * (1 - a * 0.6) + 120 * a * 0.6; d[p + 1] *= 1 - a * 0.7; d[p + 2] *= 1 - a * 0.7; } }
+    const o = x.getImageData(0, 0, W, H), d = o.data, same = v.aw === W && v.ah === H;
+    for (let y = 0, p = 0; y < H; y++) { const r = same ? y * W : (y * v.ah / H | 0) * v.aw; for (let u = 0; u < W; u++, p += 4) { const a = 1 - v.alpha[r + (same ? u : u * v.aw / W | 0)] / 255; if (a > 0.02) { d[p] = d[p] * (1 - a * 0.6) + 72 * a; d[p + 1] *= 1 - a * 0.7; d[p + 2] *= 1 - a * 0.7; } } }
     x.putImageData(o, 0, 0);
   }
-  const acts = (v.it.sel && v.it.sel.marks[v.key]) || [], s = Math.max(v.W, v.H);
-  x.lineCap = x.lineJoin = 'round';
-  for (const a of acts) {
-    const col = a.l ? 'rgba(40,200,110,.85)' : 'rgba(230,60,60,.85)';
-    if (a.stroke) { x.strokeStyle = col; x.lineWidth = Math.max(2, a.r * s * 2); x.globalAlpha = 0.45; x.beginPath(); a.pts.forEach((p, i) => i ? x.lineTo(p[0] * v.W, p[1] * v.H) : x.moveTo(p[0] * v.W, p[1] * v.H)); x.stroke(); x.globalAlpha = 1; }
-    else { const p = a.pts[0]; x.fillStyle = col; x.strokeStyle = '#fff'; x.lineWidth = Math.max(2, s / 300); x.beginPath(); x.arc(p[0] * v.W, p[1] * v.H, Math.max(6, s / 70), 0, 7); x.fill(); x.stroke(); }
-  }
+  const s = Math.max(W, H) / zoom.s, n = v.K.done.length, { r } = selDims(v.it), I = v.it.info, at = p => [(p[0] * I.w - r.x) * W / r.w, (p[1] * I.h - r.y) * H / r.h];
+  marksOf(v.it, v.key).forEach((m, i) => selMark(x, m, m.pts.map(at), s, i < n, W / r.w * Math.max(I.w, I.h)));
 }
-// tocar = marcar la pieza; arrastrar = pintar
-let selDrag = null;
-const selPt = e => { const b = $('selCv').getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+const SELC = ['230,60,60', '40,200,110'];
+function selMark(x, m, P, s, done, k) {
+  x.lineCap = x.lineJoin = 'round'; x.globalAlpha = done ? 1 : 0.55;
+  const line = (w, c) => { x.strokeStyle = c; x.lineWidth = w; x.beginPath(); P.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); if (P.length === 1) x.lineTo(P[0][0] + 0.01, P[0][1]); x.stroke(); };
+  if (m.t === 'pinta') { if (!done) line(m.r * k * 2, `rgba(${SELC[m.l]},.6)`); }   // ya hecho, se ve en la imagen
+  else if (m.stroke) { line(s / 85, 'rgba(255,255,255,.9)'); line(s / 140, `rgb(${SELC[m.l]})`); }
+  else { x.fillStyle = `rgb(${SELC[m.l]})`; x.strokeStyle = '#fff'; x.lineWidth = Math.max(1, s / 300); x.beginPath(); x.arc(P[0][0], P[0][1], s / 80, 0, 7); x.fill(); x.stroke(); }
+  x.globalAlpha = 1;
+}
+// ---- acercar: dos dedos, los botones o Ctrl + rueda ----
+const zoom = { s: 1, x: 0, y: 0 };   // x, y: cuánto se corre, en partes del escenario
+function zoomSet(s, cx = 0.5, cy = 0.5, dx = 0, dy = 0) {
+  s = Math.max(1, Math.min(8, s)); const px = (cx - zoom.x) / zoom.s, py = (cy - zoom.y) / zoom.s, keep = v => Math.min(0, Math.max(1 - s, v));
+  zoom.s = s; zoom.x = keep(cx + dx - px * s); zoom.y = keep(cy + dy - py * s);
+  $('selCv').style.transform = s === 1 ? '' : `translate(${zoom.x * 100}%,${zoom.y * 100}%) scale(${s})`;
+  $('selOut').disabled = s === 1; $('selIn').disabled = s === 8;
+}
+const zoomBy = k => { zoomSet(zoom.s * k); selDraw(); };
+$('selIn').addEventListener('click', () => zoomBy(1.6)); $('selOut').addEventListener('click', () => zoomBy(1 / 1.6));
+$('selStage').addEventListener('wheel', e => {
+  if (!e.ctrlKey && zoom.s === 1) return;
+  e.preventDefault(); const b = $('selStage').getBoundingClientRect();
+  if (e.ctrlKey) { zoomSet(zoom.s * Math.exp(-e.deltaY / 240), (e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height); selDraw(); }
+  else zoomSet(zoom.s, 0.5, 0.5, -(e.shiftKey ? e.deltaY : e.deltaX) / b.width, -(e.shiftKey ? 0 : e.deltaY) / b.height);
+}, { passive: false });
+// ---- marcar: tocar, o arrastrar por encima. Con dos dedos se acerca y se mueve ----
+let selDrag = null, pinch = null; const fingers = new Map();
+const selPt = e => { const b = $('selCv').getBoundingClientRect(), { r } = selDims(selView.it), I = selView.it.info; return [(r.x + Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)) * r.w) / I.w, (r.y + Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)) * r.h) / I.h]; };
+const pinchOf = () => { const [a, b] = [...fingers.values()], r = $('selStage').getBoundingClientRect(); return { d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), x: ((a.x + b.x) / 2 - r.left) / r.width, y: ((a.y + b.y) / 2 - r.top) / r.height }; };
 $('selCv').addEventListener('pointerdown', e => {
-  if (busy || !selView || !selView.E || selBusy) return;
-  e.preventDefault(); $('selCv').setPointerCapture(e.pointerId);
-  selDrag = { pts: [selPt(e)], moved: 0 };
+  if (busy || !selView || !selView.K || e.button > 0) return;
+  e.preventDefault(); $('selCv').setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 2) { selDrag = null; pinch = pinchOf(); selDraw(); }
+  else if (fingers.size === 1 && !pinch) selDrag = { pts: [selPt(e)], x: e.clientX, y: e.clientY, far: 0, touch: e.pointerType !== 'mouse' };
 });
 $('selCv').addEventListener('pointermove', e => {
-  if (!selDrag) return;
-  const p = selPt(e), q = selDrag.pts[selDrag.pts.length - 1], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
-  if (d < 0.006) return;
-  selDrag.pts.push(p); selDrag.moved += d;
-  // se ve el trazo mientras se pinta
-  const v = selView, x = $('selCv').getContext('2d'), s = Math.max(v.W, v.H);
-  x.strokeStyle = selTool ? 'rgba(40,200,110,.45)' : 'rgba(230,60,60,.45)'; x.lineWidth = Math.max(2, +$('selBrush').value * s * 2); x.lineCap = 'round';
-  x.beginPath(); x.moveTo(q[0] * v.W, q[1] * v.H); x.lineTo(p[0] * v.W, p[1] * v.H); x.stroke();
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && fingers.size === 2) { const n = pinchOf(); zoomSet(zoom.s * n.d / pinch.d, pinch.x, pinch.y, n.x - pinch.x, n.y - pinch.y); pinch = n; return; }
+  const g = selDrag; if (!g || !selView) return;
+  g.far = Math.max(g.far, Math.hypot(e.clientX - g.x, e.clientY - g.y));
+  if (selWay === 'color' || g.far < (g.touch ? 12 : 6) || Math.hypot(e.clientX - (g.lx || g.x), e.clientY - (g.ly || g.y)) < 3) return;
+  g.lx = e.clientX; g.ly = e.clientY; g.pts.push(selPt(e));
+  // se ve el trazo mientras se pasa
+  if (!g.raf) g.raf = requestAnimationFrame(() => { g.raf = 0; if (selDrag !== g || !selView) return; selDraw(); const { W, r } = selDims(selView.it), I = selView.it.info, k = W / r.w; selMark($('selCv').getContext('2d'), { t: selWay, l: selTool, r: +$('selBrush').value / 1000, stroke: true }, g.pts.map(p => [(p[0] * I.w - r.x) * k, (p[1] * I.h - r.y) * k]), Math.max(W, I.h * k) / zoom.s, false, k * Math.max(I.w, I.h)); });
 });
-const selEnd = async () => {
-  const d = selDrag; selDrag = null; if (!d || !selView) return;
-  const it = selView.it, key = selView.key, stroke = d.moved > 0.03;
+// el pincel se ve del tamaño que tiene: bajo el mouse, o en el medio al cambiar el grosor
+function brushAt(x, y) {
+  const v = selView; if (selWay !== 'pinta' || !v || !v.K || busy) return show('selRing', false);
+  const b = $('selStage').getBoundingClientRect(), { r } = selDims(v.it), d = $('selBrush').value / 1000 * 2 * Math.max(v.it.info.w, v.it.info.h) / r.w * 100 * zoom.s, o = $('selRing').style;
+  o.width = d + '%'; o.left = (x == null ? 50 : (x - b.left) / b.width * 100) + '%'; o.top = (y == null ? 50 : (y - b.top) / b.height * 100) + '%'; show('selRing', true);
+}
+$('selStage').addEventListener('pointermove', e => { if (e.pointerType === 'mouse') brushAt(e.clientX, e.clientY); });
+$('selStage').addEventListener('pointerleave', () => show('selRing', false));
+$('selBrush').addEventListener('input', () => brushAt()); $('selBrush').addEventListener('change', () => show('selRing', false));
+const fingerUp = e => { fingers.delete(e.pointerId); if (pinch) { if (!fingers.size) { pinch = null; selDraw(); } return true; } };
+$('selCv').addEventListener('pointerup', e => {
+  if (fingerUp(e)) return;
+  const g = selDrag; selDrag = null; if (!g || !selView) return;
+  const { it, key } = selView, stroke = g.pts.length > 1;
   it.sel = it.sel || { marks: {}, hist: [] };
-  (it.sel.marks[key] = it.sel.marks[key] || []).push({ l: selTool, pts: stroke ? d.pts : [d.pts[0]], r: +$('selBrush').value, stroke });
-  it.sel.hist.push(key);
-  selAfterChange();
-};
-$('selCv').addEventListener('pointerup', selEnd);
-$('selCv').addEventListener('pointercancel', () => { selDrag = null; selDraw(); });
-async function selAfterChange() {
-  const g = ++selGen; selBusy = true; renderSelBtns(); selStatus(T('selWorking'));
-  if (selView) selView.near = null;
-  if (sel) sel.est = null;
-  let bad = false;
-  try { await selUpdate(g); } catch (e) { console.error(e); bad = true; }
-  if (g === selGen) { selBusy = false; selStatus(bad ? T('selFailed') : ''); if (bad) setTimeout(() => { if (g === selGen) selStatus(''); }, 4000); }
+  (it.sel.marks[key] = it.sel.marks[key] || []).push({ id: ++markId, b: markId, t: selWay, l: selTool, pts: stroke ? g.pts : [g.pts[0]], r: +$('selBrush').value / 1000, stroke });
+  it.sel.hist.push(key); it.est = null;
+  selDraw(); selRun(); render();
+});
+$('selCv').addEventListener('pointercancel', e => { selDrag = null; fingerUp(e); selDraw(); });
+$('selTools').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { selTool = +b.dataset.tool; renderSel(); } });
+$('selWays').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { selWay = b.dataset.way; renderSel(); aiNote(jobOf(sel)); if (selView && !marksOf(selView.it, selView.key).length) selRun(); } });
+let selTolT = null;
+$('selTol').addEventListener('input', () => {
+  const v = selView, a = v && marksOf(v.it, v.key), m = a && a.at(-1); if (!m || m.t !== 'color') return;
+  a[a.length - 1] = { ...m, id: ++markId, tol: +$('selTol').value }; clearTimeout(selTolT); selTolT = setTimeout(selRun, 40);
+});
+const selClose = () => { show('selBody', false); selView = null; render(); drawStage(); };
+$('selToggle').addEventListener('click', () => { show('selBody', true); render(); goTo('selbox', 'nearest'); });
+let selT_t = null;
+$('selT').addEventListener('input', e => { const it = sel; if (!it) return; it.selKey = selGrid(it).at(+e.target.value); selLbl(it); clearTimeout(selT_t); selT_t = setTimeout(renderSel, 180); });
+function selUndo() {
+  const it = sel; if (busy || !it || !it.sel || !it.sel.hist.length) return;
+  const key = it.sel.hist.pop(), a = it.sel.marks[key]; if (a) a.pop();
+  it.est = null; if (selMulti(it)) it.selKey = key;
+  if (selView && selView.key === key) selRun();
   render();
 }
-$('selTools').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { selTool = +b.dataset.tool; renderSel(); } });
-const selClose = () => { show('selBody', false); selGen++; selView = null; selBusy = false; render(); drawStage(); };
-$('selToggle').addEventListener('click', () => { show('selBody', true); render(); goTo('selbox', 'nearest'); });
-$('selT').addEventListener('input', e => { if (!sel) return; sel.selKey = +e.target.value; clearTimeout(selT_t); renderSel_lbl(); selT_t = setTimeout(() => renderSel(), 250); });
-let selT_t = null;
-const renderSel_lbl = () => { const it = sel; if (it) $('selTLbl').textContent = it.kind === 'gif' ? T('selFrameN', { i: it.selKey + 1, n: it.info.n }) : tPrec(it.selKey / 1000); };
-$('selUndo').addEventListener('click', () => {
-  const it = sel; if (!it || !it.sel || !it.sel.hist.length) return;
-  const key = it.sel.hist.pop(), a = it.sel.marks[key]; if (a) a.pop();
-  if (selMulti(it) && key !== it.selKey) it.selKey = key;
-  if (selView && selView.key === key) selAfterChange(); else render();
-});
-$('selClear').addEventListener('click', () => {
-  const it = sel; if (!it) return;
-  it.sel = null; if (selView) { selView.alpha = null; selView.near = null; selDraw(); }
-  selClose();
-});
-$('selDone').addEventListener('click', () => { selClose(); goTo('selbox', 'nearest'); });
-const keyOfGif = it => { const o = ctxOf(it).info.off || 0, f = i => it.sel.marks[i + o] && it.sel.marks[i + o].length ? i + o : null; f.t = i => i + o; return f; };
-const keyOfVideo = (it, a, fps) => { const keys = selKeys(it), f = i => { const t = (a + i / fps) * 1000, k = keys.find(x => Math.abs(x - t) <= 500 / fps); return k === undefined ? null : k; }; f.t = i => (a + i / fps) * 1000; return f; };
+$('selUndo').addEventListener('click', selUndo);
+document.addEventListener('keydown', e => { if (e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey && sel && selOpen() && selOn(sel) && !/^(input|textarea)$/i.test(e.target.tagName)) { e.preventDefault(); selUndo(); } });
+$('selClear').addEventListener('click', () => { const it = sel; if (!it) return; it.sel = null; it.est = null; if (it.sc) it.sc.seen.clear(); selRun(); render(); });
+$('selDone').addEventListener('click', () => { selClose(); if (!SMALL.matches) goTo('selbox', 'nearest'); });
+const tOfGif = it => { const o = ctxOf(it).info.off || 0; return i => i + o; };
+const tOfVideo = (a, fps) => i => (a + i / fps) * 1000;
 
 // ---------- stickers de WhatsApp ----------
 // WhatsApp pide: WebP de 512×512 exactos, fondo transparente, fijos ≤ 100 KB, animados ≤ 500 KB y ≤ 10 s,
@@ -3169,14 +3451,14 @@ function riffChunk(id, data) {
   return c;
 }
 const u24 = (a, o, v) => { a[o] = v & 255; a[o + 1] = (v >> 8) & 255; a[o + 2] = (v >> 16) & 255; };
-// frames: [{ bytes: Uint8Array (WebP de un cuadro), ms }]
+// frames: [{ bytes: Uint8Array (WebP de un cuadro), ms, x, y, w, h (solo si es una parte) }]
 function muxAnimWebp(frames, W, H) {
   const vp8x = new Uint8Array(10); vp8x[0] = 0x12; u24(vp8x, 4, W - 1); u24(vp8x, 7, H - 1);   // animación + transparencia
   const parts = [riffChunk('VP8X', vp8x), riffChunk('ANIM', new Uint8Array(6))];               // fondo transparente, repetir siempre
   for (const f of frames) {
     const c = webpChunks(f.bytes), img = c['VP8 '] || c.VP8L, alph = c['VP8 '] ? c.ALPH : null;
     if (!img) throw new Error('webp');
-    const hd = new Uint8Array(16); u24(hd, 6, W - 1); u24(hd, 9, H - 1); u24(hd, 12, Math.max(8, Math.round(f.ms))); hd[15] = 0x02;   // sin mezclar con el cuadro anterior
+    const hd = new Uint8Array(16); u24(hd, 0, (f.x || 0) / 2); u24(hd, 3, (f.y || 0) / 2); u24(hd, 6, (f.w || W) - 1); u24(hd, 9, (f.h || H) - 1); u24(hd, 12, Math.max(8, Math.round(f.ms))); hd[15] = 0x02;   // sin mezclar con el cuadro anterior
     const body = new Uint8Array(16 + (alph ? alph.length : 0) + img.length);
     body.set(hd, 0); if (alph) body.set(alph, 16); body.set(img, 16 + (alph ? alph.length : 0));
     parts.push(riffChunk('ANMF', body));
@@ -3221,23 +3503,22 @@ async function runSticker(it) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
   if (!await canWebp()) throw new Error(T('stkNoWebp'));
   const o = stkOpt(), qs = STK_Q[o.q] || STK_Q.media, X = ctxOf(it), compose = stkComposer(o), anim = stkAnimated(it);
-  const name = baseName(it.file.name) + T('sufSticker') + '.webp';
+  const name = nameOf(it) + T('sufSticker') + '.webp';
   let blob, note, tray;
   if (!anim) {
     phase(T('stkWorking'));
     let src = cropCanvas(it.kind === 'gif' ? await gifStill(it) : it.info.bmp, X), w = X.w, h = X.h;
     if (hasSel(it)) {
-      const ai = await loadAI();
       const k = Math.min(1, 1024 / Math.max(w, h)); if (k < 1) { w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
       const alpha = await selAlphaStill(it, src, w, h, phase);
       if (cancelled) throw new Error('cancelado');
-      if (alpha) src = ai.applyMask(src, w, h, alpha, null);
+      if (alpha) src = applyMask(src, w, h, alpha, null);
     } else if (o.bg !== 'no') {
       const ai = await loadAI();
       const k = Math.min(1, 1024 / Math.max(w, h)); if (k < 1) { w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
       const mask = await ai.bgMask(src, w, h, p => { phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('aiWorking')); prog(it, p * 0.7, el(), '—'); }, o.bg);
       if (cancelled) throw new Error('cancelado');
-      src = ai.applyMask(src, w, h, mask, null);
+      src = applyMask(src, w, h, mask, null);
     }
     const c = compose(src, boxRect(alphaBox(src, w, h), w, h));
     phase(T('stkEncoding')); prog(it, 0.8, el(), '—');
@@ -3246,7 +3527,7 @@ async function runSticker(it) {
     note = T('stkNoteStill', { s: fmt(blob.size), q: Math.round(r.q * 100), d: t(el()) });
   } else {
     let src;
-    const vfps = phone && !(aiTier && aiTier.fast) ? Math.min(qs.fps, 10) : qs.fps;
+    const vfps = stkFps();
     if (it.kind === 'video') { phase(T('readingFrames')); src = await stkVideoSrc(it, vfps, p => prog(it, p * 0.15, el(), '—')); }
     else src = gifSrcFromDecoder(X.info, X.crop);
     try {
@@ -3254,17 +3535,18 @@ async function runSticker(it) {
       let n = src.n, acc = 0, cut = src.cut;
       for (let i = 0; i < src.n; acc += src.dur[i++]) if (acc + src.dur[i] > STK.secs * 1000 + 1) { cut = true; n = i + (STK.secs * 1000 - acc >= 20 ? 1 : 0); src.dur[i] = STK.secs * 1000 - acc; break; }
       const useAI = hasSel(it) || o.bg !== 'no';
-      if (hasSel(it)) src = await gifSrcSelected({ ...src, n }, it, p => prog(it, 0.15 + p * 0.45, el(), '—'), null, it.kind === 'gif' ? keyOfGif(it) : keyOfVideo(it, X.a, vfps));
+      if (hasSel(it)) src = await gifSrcSelected({ ...src, n }, it, p => prog(it, 0.15 + p * 0.45, el(), '—'), null, it.kind === 'gif' ? tOfGif(it) : tOfVideo(X.a, vfps));
       else if (o.bg !== 'no') { src = await gifSrcMasked({ ...src, n }, p => prog(it, 0.15 + p * 0.45, el(), '—'), o.bg, null); }
       // zona con dibujo de todos los cuadros juntos
       const W = src.w, H = src.h, cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d');
-      let bx = null; const probe = Math.max(1, Math.floor(n / 12));
-      for (let i = 0; i < n; i += probe) { await src.draw(i, cx, W, H); bx = alphaBox(cv, W, H, bx); }
+      let bx = null; const probe = Math.max(1, Math.floor(n / 12)), th = [];
+      for (let i = 0; i < n; i++) { await src.draw(i, cx, W, H); th.push(thumb(cv, 96)); if (i % probe === 0) bx = alphaBox(cv, W, H, bx); }
       const rect = boxRect(bx, W, H);
       // cuadros que se usan: si son muchos se juntan de a dos (un celular no tiene memoria para tantos)
       const maxN = phone ? 80 : 150;
       let step = Math.max(1, Math.ceil(n / maxN), Math.ceil(8 / (src.total / src.n)));
-      const pickF = s => { const a = []; for (let i = 0; i < n; i += s) { let ms = 0; for (let j = i; j < Math.min(n, i + s); j++) ms += src.dur[j]; a.push({ i, ms }); } return a; };
+      // el mismo dibujo seguido es un solo cuadro que dura más: pesa menos y deja lugar para más calidad
+      const pickF = s => { const a = []; for (let i = 0; i < n; i += s) { let ms = 0; for (let j = i; j < Math.min(n, i + s); j++) ms += src.dur[j]; const l = a[a.length - 1]; if (l && alike(th[l.i], th[i])) l.ms += ms; else a.push({ i, ms }); } return a; };
       const enc = async (list, q, onF) => { const out = []; for (let j = 0; j < list.length; j++) { if (cancelled) throw new Error('cancelado'); await src.draw(list[j].i, cx, W, H); out.push({ bytes: await webpBytes(compose(cv, rect), q), ms: list[j].ms }); onF && onF(j + 1, list.length); if (j % 4 === 3) await tick(); } return out; };
       const lim = STK.anim * 0.97, base = useAI ? 0.6 : 0.15;
       phase(T('stkEncoding'));
@@ -3468,7 +3750,7 @@ const AFMT = {
 const CODEC_LBL = { avc: 'H.264', vp9: 'VP9', hevc: 'HEVC', av1: 'AV1', vp8: 'VP8' };
 const evenDown = n => Math.max(2, n - (n % 2));
 // Nombre del resultado: el mismo nombre con la nueva extensión (si queda igual al original, se le agrega "convertido")
-const convName = (it, ext, suf = '') => { const n = baseName(it.file.name) + suf + '.' + ext; return n.toLowerCase() === it.file.name.toLowerCase() ? baseName(it.file.name) + T('sufConverted') + '.' + ext : n; };
+const convName = (it, ext, suf = '') => { const n = nameOf(it) + suf + '.' + ext; return usedName(it, n) ? outName(it, suf || T('sufConverted'), ext) : n; };
 let mp3P = null;
 const ensureMp3 = () => mp3P || (mp3P = (async () => {
   if (await M.canEncodeAudio('mp3')) return;
@@ -3652,7 +3934,7 @@ async function encodeImage(c, k, alpha) {
   if (k === 'jpg') return flatten(c).convertToBlob({ type: 'image/jpeg', quality: 0.92 });
   if (k === 'png') return c.convertToBlob({ type: 'image/png' });
   if (k === 'webp') return c.convertToBlob({ type: 'image/webp', quality: 0.9 });
-  if (k === 'avif') return c.convertToBlob({ type: 'image/avif', quality: 0.8 });
+  if (k === 'avif') return toAvif(c, 60, alpha);
   if (k === 'bmp') return makeBmp(c);
   if (k === 'ico') return makeIco(c);
   if (k === 'pdf') return makePdf([await pdfPage(c)]);
@@ -3661,7 +3943,8 @@ async function encodeImage(c, k, alpha) {
   return new Blob([(await gifEncode(src, { scale: 1, step: 1, colors: 256, tol: 0 }, [0])).bytes], { type: 'image/gif' });
 }
 // Al recortar o girar una imagen se guarda en su mismo formato (HEIC, TIFF y otros raros pasan a JPG, o PNG si tienen transparencia)
-const editFmt = it => { const f = (it.info.fmt || '').toLowerCase(); return f === 'jpg' || f === 'png' || f === 'webp' ? f : f === 'avif' && canAvif ? 'avif' : it.info.alpha ? 'png' : 'jpg'; };
+const cmpFmt = it => { const v = $('imgFmt').value; return v !== 'same' ? v : keepFmt(it, ['jpg', 'png', 'webp', 'avif'], it.info.alpha ? 'webp' : 'jpg').replace('jpg', 'jpeg'); };
+const editFmt = it => keepFmt(it, ['jpg', 'png', 'webp', 'avif', 'bmp'], it.info.alpha ? 'png' : 'jpg');
 // de un GIF, el cuadro elegido (o el primero)
 async function gifStill(it) {
   const { image } = await it.info.dec.decode({ frameIndex: gifAt(it, ctxOf(it).a) });
@@ -3682,12 +3965,13 @@ async function runPdf(list, sink) {
 }
 
 // ---------- ajustes guardados, favoritos e historial ----------
-const CTL = ['res', 'vfmt', 'fps', 'rot', 'mute', 'gmax', 'speed', 'afx', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'notify', 'pdfOne', 'stkBg', 'stkBorder', 'stkFit', 'stkQual'];
+const CTL = ['res', 'vfmt', 'fps', 'mute', 'gmax', 'speed', 'afx', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'notify', 'pdfOne', 'stkBg', 'stkBorder', 'stkFit', 'stkQual'];
 // el modo se guarda en los favoritos; al abrir la página se empieza en el inicio (o en el modo de la dirección)
 const snap = () => ({ goal, opt: JSON.parse(JSON.stringify(opt)), ctl: Object.fromEntries(CTL.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])) });
 function applySnap(sn) {
   if (!sn) return;
   if (sn.opt) { const { act, cv, ...rest } = sn.opt; Object.assign(opt, rest); opt.cv = { ...CV0, ...(cv || {}) }; }
+  if (sn.ctl && sn.ctl.vfmt && !(sn.opt && sn.opt.vf)) opt.vf = { c: sn.ctl.vfmt, e: 'same' };   // guardado antes de la 5.3
   for (const [id, v] of Object.entries(sn.ctl || {})) {
     const e = $(id); if (!e) continue;
     if (e.type === 'checkbox') e.checked = !!v && (id !== 'notify' || (!!window.Notification && Notification.permission === 'granted'));
@@ -3722,7 +4006,7 @@ function addHist(n, j, a, b) { const h = store.get('historial') || []; h.unshift
 function renderHist() {
   const h = store.get('historial') || [], now = new Date(), L = window.LANG === 'es' ? 'es' : 'en';
   const hour = new Intl.DateTimeFormat(L, { timeStyle: 'short' }), day = new Intl.DateTimeFormat(L, { day: 'numeric', month: 'short' });
-  $('histN').textContent = h.length || ''; show('histFoot', h.length > 0);
+  show('histFoot', h.length > 0);
   setHTML($('hist'), h.length ? h.map(x => { const d = new Date(x.d); return `<li title="${esc(T('job_' + x.j))}">${icon(JOB_GOAL[x.j] || 'compress')}<span class="hn">${esc(x.n)}</span><span class="hm">${fmt(x.a)} → <b>${fmt(x.b)}</b></span><span class="hd">${esc((d.toDateString() === now.toDateString() ? hour : day).format(d))}</span></li>`; }).join('') : `<li class="none">${esc(T('histNone'))}</li>`);
 }
 $('histClear').addEventListener('click', () => { store.set('historial', []); renderHist(); });

@@ -1,14 +1,23 @@
 // Primero intenta internet (así siempre llega la última versión); si no hay señal, usa lo guardado.
-const CACHE = 'compresor';
-const BASE = ['./', './index.html', './app.js', './i18n.js', './ai.js', './manifest.json', './mediabunny.js', './gifenc.js', './fuentes/Inter.woff2', './fuentes/SpaceGrotesk.woff2', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+// Al publicar: el número de versión va igual aquí y en index.html (?v=…).
+const CACHE = 'compresor', V = '?v=5.0.0';
+const BASE = ['./', './index.html', './estilo.css' + V, './i18n.js' + V, './app.js' + V, './ai.js' + V, './mediabunny.js', './gifenc.js', './manifest.json',
+  './fuentes/Fredoka.woff2', './fuentes/Nunito.woff2', './marca/oso.webp', './marca/letras.webp', './marca/cara.webp',
+  './favicon.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)));
+  // cache: 'reload' para no guardar una copia vieja que el navegador todavía tuviera a mano
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE.map(u => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
 });
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  // se borra lo de versiones anteriores; lo que se guardó al usar la app (lib/, ort/) se queda
+  const c = await caches.open(CACHE), now = new Set(BASE.map(u => new URL(u, self.registration.scope).href)), paths = new Set([...now].map(u => new URL(u).pathname));
+  for (const r of await c.keys()) { const p = new URL(r.url).pathname; if (!now.has(r.url) && (paths.has(p) || p.includes('/fuentes/'))) await c.delete(r); }
+  await self.clients.claim();
+})()));
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
-  // Archivos que llegan con "Compartir → Compresor" (Android): se guardan un momento y se abre la app
+  // Archivos que llegan con "Compartir → Kuma" (Android): se guardan un momento y se abre la app
   if (r.method === 'POST' && u.origin === self.location.origin && u.pathname.endsWith('/compartir')) {
     e.respondWith((async () => {
       try {

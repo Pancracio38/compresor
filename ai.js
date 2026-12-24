@@ -225,9 +225,21 @@ export async function samMask(E, pts, prev) {
     orig_im_size: new ort.Tensor('float32', new Float32Array([E.h, E.w]), [2])
   };
   const out = await run('samDec', feeds);
-  const m = out.masks.data, prob = new Float32Array(E.w * E.h);
-  for (let i = 0; i < prob.length; i++) prob[i] = 1 / (1 + Math.exp(-m[i]));
-  return { prob, low: { data: new Float32Array(out.low_res_masks.data), dims: out.low_res_masks.dims.slice() } };
+  let m = out.masks.data; const N = E.w * E.h, prob = new Float32Array(N);
+  // firm: qué tan clara es la pieza (1 = bordes seguros). En zonas lisas (un cielo, una pared) el modelo duda y
+  // deja una trama de cuadritos del tamaño de su celda (1/64 del lado): se alisa con un promedio de ese ancho
+  let sure = 0, all = 0; for (let i = 0; i < N; i++) { if (m[i] > 1) sure++; if (m[i] > -1) all++; }
+  const firm = all ? sure / all : 0;
+  if (firm < 0.8) { const r = Math.max(1, Math.round(Math.max(E.w, E.h) / 128)); m = boxBlur(boxBlur(m, E.w, E.h, r), E.w, E.h, r); }
+  for (let i = 0; i < N; i++) prob[i] = 1 / (1 + Math.exp(-m[i]));
+  return { prob, firm, low: { data: new Float32Array(out.low_res_masks.data), dims: out.low_res_masks.dims.slice() } };
+}
+// promedio en una ventana (2r+1)² con imagen integral
+function boxBlur(a, w, h, r) {
+  const S = new Float64Array((w + 1) * (h + 1)), o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += a[y * w + x]; S[(y + 1) * (w + 1) + x + 1] = S[y * (w + 1) + x + 1] + row; } }
+  for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1); for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1); o[y * w + x] = (S[y1 * (w + 1) + x1] - S[y0 * (w + 1) + x1] - S[y1 * (w + 1) + x0] + S[y0 * (w + 1) + x0]) / ((y1 - y0) * (x1 - x0)); } }
+  return o;
 }
 // Bordes finos: "filtro guiado" (la máscara sigue los bordes reales de la imagen en vez de quedar redondeada)
 export function refineMask(src, w, h, prob) {
@@ -235,12 +247,7 @@ export function refineMask(src, w, h, prob) {
   const px = cx.getImageData(0, 0, w, h).data, N = w * h, I = new Float32Array(N);
   for (let i = 0, p = 0; i < N; i++, p += 4) I[i] = (px[p] * 0.299 + px[p + 1] * 0.587 + px[p + 2] * 0.114) / 255;
   const r = Math.max(1, Math.round(Math.max(w, h) / 320)), eps = 1e-2;
-  const box = a => {   // promedio en una ventana (2r+1)² con imagen integral
-    const S = new Float64Array((w + 1) * (h + 1)), o = new Float32Array(N);
-    for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += a[y * w + x]; S[(y + 1) * (w + 1) + x + 1] = S[y * (w + 1) + x + 1] + row; } }
-    for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1); for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1); o[y * w + x] = (S[y1 * (w + 1) + x1] - S[y0 * (w + 1) + x1] - S[y1 * (w + 1) + x0] + S[y0 * (w + 1) + x0]) / ((y1 - y0) * (x1 - x0)); } }
-    return o;
-  };
+  const box = a => boxBlur(a, w, h, r);
   const mI = box(I), mP = box(prob), II = new Float32Array(N), IP = new Float32Array(N);
   for (let i = 0; i < N; i++) { II[i] = I[i] * I[i]; IP[i] = I[i] * prob[i]; }
   const mII = box(II), mIP = box(IP), A = new Float32Array(N), B = new Float32Array(N);

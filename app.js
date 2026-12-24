@@ -27,7 +27,7 @@ const setHTML = (el, html) => { if (el._html !== html) { el._html = html; el.inn
 let items = [], sel = null, uid = 0, busy = false, cancelled = false, conv = null, sampConv = null, wake = null, lock = Promise.resolve();
 const CV0 = { video: 'mp4', audio: 'mp3', img: 'jpg', gif: 'mp4' };
 const opt = { vmode: 'q', qual: 'media', vt: { v: 300, u: 'MB' }, gt: { v: 10, u: '%' }, imt: { v: 500, u: 'KB' }, cv: { ...CV0 }, af: 'mp3' };
-// Primero se elige qué hacer (el objetivo); cada tipo de archivo tiene su trabajo para ese objetivo
+// El modo elegido en el panel (null = inicio); cada tipo de archivo tiene su trabajo para ese modo
 let goal = null;
 const GOALS = {
   compress: { video: 'compress', gif: 'gif', img: 'img', audio: 'acomp' },
@@ -41,20 +41,27 @@ const GOALS = {
   frames: { video: 'frames' },
   sticker: { img: 'stk', gif: 'stk', video: 'stk' }
 };
-const GOAL_LIST = ['compress', 'convert', 'edit', 'sticker', 'up', 'bg', 'gif', 'merge', 'audio', 'frames'];
+const GOAL_LIST = ['compress', 'convert', 'edit', 'bg', 'up', 'sticker', 'gif', 'merge', 'audio', 'frames'];
+// el panel izquierdo: los modos por grupos, y la dirección de cada uno (…/#comprimir)
+const NAV = [['grpAny', ['compress', 'convert', 'edit']], ['grpAi', ['bg', 'up', 'sticker']], ['grpVid', ['gif', 'merge', 'audio', 'frames']]];
+const HASH = { compress: 'comprimir', convert: 'convertir', edit: 'recortar', bg: 'quitar-fondo', up: 'mejorar', sticker: 'stickers', gif: 'hacer-gif', merge: 'unir-videos', audio: 'sacar-audio', frames: 'sacar-fotos' };
 const ICON = {
-  compress: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
-  convert: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
+  compress: '<path d="M4 12h16M12 2.8v5.6M8.8 5.6 12 8.8l3.2-3.2M12 21.2v-5.6M8.8 18.4l3.2-3.2 3.2 3.2"/>',
+  convert: '<path d="M4 8.5h14l-4-4M20 15.5H6l4 4"/>',
   edit: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6 20 18M8.6 16.4 20 6"/>',
-  up: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
-  bg: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/><path d="M2 6V2h4M18 2h4v4M2 18v4h4M22 18v4h-4" stroke-dasharray="2 2"/>',
-  gif: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M9.5 10H8a1.5 1.5 0 0 0-1.5 1.5v1A1.5 1.5 0 0 0 8 14h1.5v-2M12.5 10v4M15.5 14v-4h2.5M15.5 12h2"/>',
-  merge: '<path d="M6 3v5a6 6 0 0 0 6 6 6 6 0 0 1 6 6v1M18 3v5a6 6 0 0 1-6 6"/>',
+  up: '<path d="M10.5 3.5c1 4.6 2.4 6 7 7-4.6 1-6 2.4-7 7-1-4.6-2.4-6-7-7 4.6-1 6-2.4 7-7z"/><path d="M18.5 15v6M15.5 18h6"/>',
+  bg: '<circle cx="12" cy="8.6" r="3.8"/><path d="M5 20.5c.7-4 3.4-6 7-6s6.3 2 7 6"/><path d="M3 7.5V3h4.5M16.5 3H21v4.5"/>',
+  gif: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M9.5 10H8a1.5 1.5 0 0 0-1.5 1.5v1A1.5 1.5 0 0 0 8 14h1.5v-2M12.5 10v4M15.5 14v-4h2.5M15.5 12h2"/>',
+  merge: '<path d="M4 5c5.5 0 5.5 7 11 7h5M4 19c5.5 0 5.5-7 11-7"/><path d="m16.8 8.6 3.4 3.4-3.4 3.4"/>',
   audio: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
-  frames: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.8"/><path d="M3 17l5-5 4 4 3-3 6 6"/>',
-  sticker: '<path d="M21 12.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h6.5z"/><path d="M12.5 21v-5.5a3 3 0 0 1 3-3H21"/><path d="M8.5 9.5h.01M14.5 9.5h.01M8.5 14c1 1 2.5 1.2 3.5.8"/>'
+  frames: '<path d="M4.3 7.5h3L9 4.8h6l1.7 2.7h3A1.8 1.8 0 0 1 21.5 9.3v8.2a1.8 1.8 0 0 1-1.8 1.8H4.3a1.8 1.8 0 0 1-1.8-1.8V9.3A1.8 1.8 0 0 1 4.3 7.5z"/><circle cx="12" cy="13" r="3.5"/>',
+  sticker: '<path d="M21 12.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h6.5z"/><path d="M12.5 21v-5.5a3 3 0 0 1 3-3H21"/><path d="M8 13.2c.9 1.3 2 1.9 3.5 1.9M8.5 8.5v.4M14.5 8.5v.4"/>'
 };
 const icon = g => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[g]}</svg>`;
+const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const XICON = svg('m6 6 12 12M18 6 6 18'), UPICON = svg('m5 15 7-7 7 7'), DOWNICON = svg('m5 9 7 7 7-7'), TOICON = svg('M4 12h15M13 6l6 6-6 6');
+// a qué modo pertenece cada trabajo del historial
+const JOB_GOAL = { compress: 'compress', img: 'compress', acomp: 'compress', gif: 'gif', audio: 'audio', frames: 'frames', bg: 'bg', gifbg: 'bg', up: 'up', vup: 'up', gifup: 'up', merge: 'merge', vconv: 'convert', gconv: 'convert', iconv: 'convert', pdf: 'convert', iedit: 'edit', gedit: 'edit', edit: 'edit', stk: 'sticker' };
 const AUDIO_OUT = ['mp3', 'm4a', 'wav', 'ogg', 'flac'];
 const STILL_OUT = ['png', 'jpg', 'webp'];
 const CHIPS = {
@@ -90,17 +97,139 @@ const cropOn = it => CROP_JOBS.includes(jobOf(it));
 const trimOn = it => TRIM_JOBS.includes(jobOf(it));
 const ctxOf = it => { const i = it.info || {}, cr = cropOn(it) ? it.crop || null : null, tr = trimOn(it) ? it.trim : null; return { file: it.file, info: it.info, a: tr ? tr.a : 0, b: tr ? tr.b : (i.dur || 0), get dur() { return Math.max(0.1, this.b - this.a); }, trimmed: !!tr && (tr.a > 0.05 || tr.b < i.dur - 0.05), crop: cr, w: cr ? cr.w : i.w, h: cr ? cr.h : i.h, spd: spdOf(it) }; };
 const cropOpt = c => ({ left: c.x, top: c.y, width: c.w, height: c.h });
-const mergeOn = () => goal === 'merge' && items.filter(x => x.kind === 'video' && x.st !== 'error').length > 1;
-const pdfOn = () => goal === 'convert' && opt.cv.img === 'pdf' && $('pdfOne').checked && items.filter(x => x.kind === 'img' && x.st !== 'error').length > 1;
+const mergeOn = () => goal === 'merge' && items.filter(x => x.kind === 'video' && !broken(x)).length > 1;
+const pdfOn = () => goal === 'convert' && opt.cv.img === 'pdf' && $('pdfOne').checked && items.filter(x => x.kind === 'img' && !broken(x)).length > 1;
 // Carga una librería solo cuando hace falta (HEIC, TIFF, MP3)
 const libs = {};
 const loadScript = src => libs[src] || (libs[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete libs[src]; rej(new Error(T('libFailed'))); }; document.head.appendChild(s); }));
 let aiP = null;
-const loadAI = () => aiP || (aiP = import('./ai.js').catch(e => { aiP = null; throw e; }));
+const VQ = new URL(document.currentScript.src).search;   // el mismo ?v=… con el que se pidió app.js
+const loadAI = () => aiP || (aiP = import('./ai.js' + VQ).catch(e => { aiP = null; throw e; }));
 const store = {
   get: k => { try { return JSON.parse(localStorage.getItem('compresor.' + k)); } catch (e) { return null; } },
   set: (k, v) => { try { localStorage.setItem('compresor.' + k, JSON.stringify(v)); } catch (e) {} }
 };
+
+// ---------- piezas de la página ----------
+const show = (id, on) => $(id).classList.toggle('hidden', !on);
+const shown = id => !$(id).classList.contains('hidden');
+const SMOOTH = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+const goTo = (id, block = 'start') => requestAnimationFrame(() => $(id).scrollIntoView({ behavior: SMOOTH, block }));
+let toastT = null;
+function toast(s) { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 3400); }
+
+// El círculo con «!»: una ventanita que sale al pasar el mouse, al tocar o con el teclado.
+// data-i = texto de i18n · data-src = copia lo que dice otro elemento (oculto) · data-tx = texto suelto
+const tip = $('tip');
+let tipOf = null, tipPin = false, tipT = null;
+const tipHTML = b => b.dataset.i ? T(b.dataset.i) : b.dataset.src ? $(b.dataset.src).innerHTML : esc(b.dataset.tx || '');
+function tipPlace() {
+  if (!tipOf || !tipOf.isConnected || !tipOf.offsetParent) return tipHide();
+  const r = tipOf.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, W = document.documentElement.clientWidth, H = innerHeight;
+  const x = Math.max(12, Math.min(W - w - 12, r.left + r.width / 2 - 34)), up = r.bottom + h + 22 > H && r.top - h - 14 > 0;
+  tip.classList.toggle('up', up);
+  tip.style.left = x + 'px'; tip.style.top = (up ? r.top - h - 14 : r.bottom + 14) + 'px';
+  tip.style.setProperty('--ax', Math.max(22, Math.min(w - 22, r.left + r.width / 2 - x)) + 'px');
+}
+function tipShow(b, pin) {
+  clearTimeout(tipT);
+  const html = tipHTML(b); if (!html.trim()) return;
+  if (tipOf && tipOf !== b) tipOf.setAttribute('aria-expanded', 'false');
+  tipOf = b; tipPin = pin; $('tipText').innerHTML = html;
+  b.setAttribute('aria-expanded', 'true'); tipPlace(); tip.classList.add('on');
+}
+function tipHide() { clearTimeout(tipT); if (tipOf) tipOf.setAttribute('aria-expanded', 'false'); tipOf = null; tipPin = false; tip.classList.remove('on'); }
+document.addEventListener('pointerover', e => {
+  if (e.pointerType !== 'mouse') return;
+  const b = e.target.closest('.i');
+  if (b && b !== tipOf) tipShow(b, false); else if (b || e.target.closest('#tip')) clearTimeout(tipT);
+});
+document.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && tipOf && !tipPin && e.target.closest('.i,#tip')) { clearTimeout(tipT); tipT = setTimeout(tipHide, 180); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('.i');
+  if (b) { e.preventDefault(); if (tipOf === b && tipPin) tipHide(); else tipShow(b, true); }
+  else if (tipOf && !e.target.closest('#tip')) tipHide();
+});
+document.addEventListener('focusout', e => { if (tipOf && e.target === tipOf) tipHide(); });
+document.addEventListener('scroll', () => { if (tipOf) tipPlace(); }, { passive: true, capture: true });
+addEventListener('resize', () => { if (tipOf) tipPlace(); });
+// los «!» cuyo texto está vacío no se muestran, y cada uno dice de qué trata
+function paintInfos() {
+  document.querySelectorAll('.i[data-src]').forEach(b => b.classList.toggle('hidden', !$(b.dataset.src).textContent.trim()));
+  document.querySelectorAll('.optl .i, .toolrow .i').forEach(b => { const l = b.parentElement.querySelector('.lbl,h3'); if (l) b.setAttribute('aria-label', T('info') + ': ' + l.textContent); });
+  if (tipOf) { const h = tipHTML(tipOf); if (!h.trim()) tipHide(); else { $('tipText').innerHTML = h; tipPlace(); } }
+}
+
+// Listas cortas como botones. El <select> sigue siendo el dueño del valor (ajustes guardados, avisos de cambio); los botones lo muestran y lo cambian.
+const SEGS = [...document.querySelectorAll('select[data-seg]')].map(s => {
+  const g = document.createElement('div');
+  g.className = ('seg ' + s.dataset.seg).trim(); g.dataset.for = s.id; g.setAttribute('role', 'group');
+  s.hidden = true; s.after(g);
+  g.addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy || s.value === b.dataset.v) return; s.value = b.dataset.v; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  return { s, g };
+});
+function paintSegs() {
+  for (const { s, g } of SEGS) {
+    setHTML(g, [...s.options].map(o => `<button type="button" class="chip" data-v="${esc(o.value)}">${esc(/^\d\.\d/.test(o.text) ? dec(o.text) : o.text)}</button>`).join(''));
+    for (const b of g.children) b.setAttribute('aria-pressed', b.dataset.v === s.value);
+    const l = g.closest('.opt').querySelector('.lbl'); if (l) g.setAttribute('aria-label', l.textContent);
+  }
+}
+
+// ---------- el panel ----------
+// En pantallas chicas se abre desde la izquierda; se cierra eligiendo, tocando afuera, con Esc o con «atrás».
+const menuOpen = () => document.body.classList.contains('menu');
+let menuCW = null, menuFrom = null;
+function openMenu(e) {
+  if (menuOpen()) return closeMenu();
+  menuFrom = e && e.currentTarget; tipHide();
+  document.body.classList.add('menu'); $('menuBtn').setAttribute('aria-expanded', 'true'); $('page').inert = true;
+  const cur = $('side').querySelector('.nv[aria-current]') || $('side').querySelector('.nv'); setTimeout(() => cur && cur.focus({ preventScroll: true }), 60);
+  if (window.CloseWatcher) try { menuCW = new CloseWatcher(); menuCW.onclose = () => { menuCW = null; closeMenu(); }; } catch (x) {}
+}
+function closeMenu() {
+  if (!menuOpen()) return;
+  document.body.classList.remove('menu'); $('menuBtn').setAttribute('aria-expanded', 'false'); $('page').inert = false;
+  if (menuCW) { const c = menuCW; menuCW = null; c.onclose = null; c.destroy(); }
+  if (menuFrom) menuFrom.focus({ preventScroll: true });
+}
+$('menuBtn').addEventListener('click', openMenu); $('barMode').addEventListener('click', openMenu); $('veil').addEventListener('click', closeMenu);
+matchMedia('(min-width:900px)').addEventListener('change', closeMenu);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (tipOf) tipHide(); else closeMenu(); } });
+$('skip').addEventListener('click', () => { $('main').focus(); scrollTo(0, 0); });
+
+function renderNav() {
+  setHTML($('nav'), NAV.map(([k, gs]) => `<p class="grp">${esc(T(k))}</p><ul>${gs.map(g => `<li><a class="nv" href="#${HASH[g]}" data-g="${g}">${icon(g)}<span>${esc(T('g_' + g))}</span></a></li>`).join('')}</ul>`).join(''));
+  const ok = items.filter(x => x.kind && x.info && !isStk(x));
+  $('nav').querySelectorAll('.nv').forEach(a => {
+    const g = a.dataset.g;
+    if (g === goal) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    a.classList.toggle('na', !!ok.length && !ok.some(x => GOALS[g][x.kind]));   // con lo que hay cargado no se puede
+  });
+  document.body.classList.toggle('busy', busy);
+  document.body.dataset.goal = goal || '';
+  show('barMode', !!goal); show('barWord', !goal);
+  if (goal) { setHTML($('barIcon'), icon(goal)); $('barName').textContent = T('g_' + goal); }
+}
+// Cambiar de modo, con su dirección para poder volver con «atrás» o guardar el enlace
+const goalOf = h => Object.keys(HASH).find(g => '#' + HASH[g] === h) || null;
+const urlOf = g => g ? '#' + HASH[g] : location.pathname + location.search;
+history.scrollRestoration = 'manual';
+function nav(g, push = true) {
+  if (busy && g !== goal) { toast(T('busyNow')); return false; }
+  closeMenu(); tipHide();
+  if (g !== goal) { setGoal(g); if (push) history.pushState(null, '', urlOf(g)); }
+  scrollTo(0, 0);
+  return true;
+}
+addEventListener('popstate', () => { const g = goalOf(location.hash); if (g !== goal && !nav(g, false)) history.pushState(null, '', urlOf(goal)); });
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-g],a[data-home],[data-open]');
+  if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  if (a.dataset.open) { closeMenu(); const d = $(a.dataset.open); d.open = true; d.querySelector('summary').focus({ preventScroll: true }); goTo(d.id); return; }
+  if (nav(a.dataset.g || null) && !a.closest('#nav')) $('main').focus({ preventScroll: true });
+});
 
 if (!CAN_VIDEO && !CAN_GIF) $('nosupport').classList.remove('hidden');
 
@@ -144,13 +273,22 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 // ---------- elegir archivos ----------
 const drop = $('drop');
+const pickFile = () => { if (busy) toast(T('busyNow')); else $('file').click(); };
+function clearItems() { if (busy) return; items.filter(x => !isStk(x)).forEach(disposeItem); items = items.filter(isStk); sel = null; sums = {}; hideResult(); render(); }
 $('file').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
-drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
-['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (!busy) drop.classList.add('over'); }));
-['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop' || e.target === drop) drop.classList.remove('over'); }));
-document.addEventListener('drop', e => { if (!busy && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
-$('addMore').addEventListener('click', () => { if (!busy) $('file').click(); });
-$('clearAll').addEventListener('click', () => { if (busy) return; items.forEach(disposeItem); items = []; sel = null; render(); });
+drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickFile(); } });
+$('hero').addEventListener('click', e => { if (!e.target.closest('.i')) pickFile(); });
+$('addMore').addEventListener('click', pickFile);
+$('clearAll').addEventListener('click', clearItems); $('homeClear').addEventListener('click', clearItems);
+// se puede soltar en cualquier parte de la página (menos lo que se arrastra desde la misma página)
+let dragT = null, dragOwn = false;
+const dragOff = () => { clearTimeout(dragT); document.body.classList.remove('dragging'); };
+const hasFiles = e => !dragOwn && !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+document.addEventListener('dragstart', () => { dragOwn = true; }); document.addEventListener('dragend', () => { dragOwn = false; });
+document.addEventListener('dragenter', e => { if (hasFiles(e)) e.preventDefault(); });
+document.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); if (busy) return; document.body.classList.add('dragging'); clearTimeout(dragT); dragT = setTimeout(dragOff, 700); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dragOff(); });
+document.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); dragOff(); if (busy) toast(T('busyNow')); else addFiles([...e.dataTransfer.files]); });
 // pegar un archivo con Ctrl+V
 document.addEventListener('paste', e => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length && !busy) addFiles(fs); });
 
@@ -237,20 +375,25 @@ async function audioOpen(f) {
   } finally { try { input.dispose(); } catch (e) {} }
 }
 
+const isStk = x => x.st === 'done' && !!x.out && !!x.out.stk;          // un sticker terminado (es del paquete)
+const broken = x => x.st === 'error' && !x.info;                      // no se pudo abrir
+const freeOut = o => { if (o && o.url) URL.revokeObjectURL(o.url); };
 function addFiles(list) {
-  if (busy) return;
+  if (busy || !list.length) return;
+  if (!goal) { items.filter(broken).forEach(disposeItem); items = items.filter(x => !broken(x)); }
   const added = list.map(f => ({ id: ++uid, file: f, kind: null, info: null, trim: null, crop: null, st: 'read', est: null, out: null, err: '', thumb: '' }));
   items.push(...added);
-  if (!sel || !items.includes(sel) || goal === 'sticker') sel = added[0];
-  else if (added.length === items.length) sel = added[0];
+  if (!sel || !items.includes(sel) || goal === 'sticker' || sel.st === 'done' || !jobOf(sel)) sel = added[0];
+  hideResult();
   render();
-  if (goal === 'sticker') requestAnimationFrame(() => $('step2').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  if (goal === 'sticker') toFile();
   (async () => { for (const it of added) await openItem(it); })();
 }
 
 async function openItem(it) {
   try {
     it.kind = await kindOf(it.file);
+    if (!goal) renderHome();
     if (it.kind === 'gif') {
       if (!CAN_GIFDEC) throw new Error(T('noGifBrowser'));
       it.info = await gifOpen(it.file);
@@ -274,12 +417,14 @@ async function openItem(it) {
     it.st = 'ready';
   } catch (e) {
     console.error(e);
-    it.st = 'error';
+    try { it.info && it.info.dec && it.info.dec.close(); it.info && it.info.bmp && it.info.bmp.close(); } catch (x) {}
+    it.info = null; it.st = 'error';
     it.err = e && /browser|navegador|internet/i.test(e.message) ? e.message : T(it.kind === 'gif' ? 'cantReadGif' : it.kind === 'img' ? 'cantReadImg' : it.kind === 'audio' ? 'cantReadAudio' : 'cantReadVideo');
   }
   if (!items.includes(it)) return disposeItem(it);
+  if (it === sel) autoTools();
   render();
-  if (it === sel) { drawTrimFrames(); drawCropFrame(); refreshEstimate(); }
+  if (it === sel) { redraw(); if (goal === 'sticker') toFile(); }
 }
 
 function disposeItem(it) {
@@ -287,7 +432,7 @@ function disposeItem(it) {
   try { it.info && it.info.bmp && it.info.bmp.close(); } catch (e) {}
   if (it.thumb && it.thumb.startsWith('blob:')) URL.revokeObjectURL(it.thumb);
   if (it.view) URL.revokeObjectURL(it.view);
-  if (it.out && it.out.url) URL.revokeObjectURL(it.out.url);
+  freeOut(it.out); Object.values(it.keep || {}).forEach(k => freeOut(k.out));
 }
 
 // Un cuadro del video como imagen pequeña
@@ -306,100 +451,136 @@ async function frameURL(file, time, width) {
 
 // ---------- lista de archivos ----------
 function statusText(it) {
-  if (it.st === 'read') return T('reading');
-  if (it.st === 'error') return it.err;
+  if (it.st === 'read') return esc(T('reading'));
+  if (it.st === 'error') return esc(it.err);
   if (it.st === 'merged') return T('mergedInto', { n: esc(it.mergedName) });
-  const i = it.info;
-  const meta = it.kind === 'gif' ? `${fmt(it.file.size)} · ${i.w}×${i.h} · ${T('frames', { n: i.n })}` : it.kind === 'img' ? `${i.fmt ? i.fmt + ' · ' : ''}${fmt(it.file.size)} · ${i.w}×${i.h}` : it.kind === 'audio' ? `${i.fmt ? i.fmt + ' · ' : ''}${fmt(it.file.size)} · ${t(i.dur)}` + (i.atracks[0] && i.atracks[0].br ? ` · ${Math.round(i.atracks[0].br / 1000)} kbps` : '') : `${fmt(it.file.size)} · ${t(i.dur)} · ${i.w}×${i.h} · ${Math.round(i.fps)} fps`;
-  if (goal && it.st === 'ready' && !jobOf(it)) return meta + ' · <span class="bad">' + esc(T('notForGoal', { g: T('g_' + goal) })) + '</span>';
-  if (it.st === 'work') return meta + ' · ' + T('working') + (it.pct != null ? ' ' + Math.floor(it.pct * 100) + ' %' : '');
-  if (it.st === 'done') return `${fmt(it.file.size)} → <b>${fmt(it.out.size)}</b>` + (it.out.size < it.file.size ? ` (${T('less', { p: Math.round((1 - it.out.size / it.file.size) * 100) })})` : '');
-  if (it.st === 'cancel') return meta + ' · ' + T('cancelledShort');
+  const i = it.info, sz = fmt(it.file.size);
+  if (it.st === 'done') return isComp(it) ? `${sz} → <b>${fmt(it.out.size)}</b>` + (it.out.size < it.file.size ? ` (${T('less', { p: Math.round((1 - it.out.size / it.file.size) * 100) })})` : '') : `${esc(fmtLabel({ name: it.out.name, type: '' }))} · <b>${fmt(it.out.size)}</b>`;
+  const meta = [sz, it.kind === 'video' || it.kind === 'audio' ? t(i.dur) : '', it.kind === 'audio' ? '' : `${i.w}×${i.h}`].filter(Boolean).join(' · ');
+  if (goal && it.st === 'ready' && !jobOf(it)) return '<span class="bad">' + esc(T('notForGoal', { g: T('g_' + goal) })) + '</span>';
+  if (it.st === 'work') return esc(T('working')) + (it.pct != null ? ' ' + Math.floor(it.pct * 100) + ' %' : '');
+  if (busy) return sz + ' · ' + esc(T('waiting'));
+  if (it.st === 'cancel') return meta + ' · ' + esc(T('cancelledShort'));
   const X = ctxOf(it);
-  return meta + (X.trimmed ? ' · ' + T('trimmedTo', { d: t(X.dur) }) : '') + (X.crop ? ' · ' + T('croppedTo', { w: Math.round(X.crop.w), h: Math.round(X.crop.h) }) : '');
+  return meta + (X.trimmed && !(jobOf(it) === 'frames' && $('frMode').value === 'one') ? ' · ' + T('trimmedTo', { d: t(X.dur) }) : '') + (X.crop ? ' · ' + T('croppedTo', { w: Math.round(X.crop.w), h: Math.round(X.crop.h) }) : '');
 }
 
 function renderQueue() {
-  const q = $('queue');
-  $('fileinfo').classList.toggle('hidden', !items.length);
-  drop.classList.toggle('compact', items.length > 0);
-  setHTML(q, items.map(it => {
+  const many = items.length > 1;
+  setHTML($('queue'), items.map(it => {
     const kindLbl = it.kind === 'gif' ? 'GIF' : it.kind === 'video' ? T('kindVideo') : it.kind === 'img' ? T('kindImg') : it.kind === 'audio' ? T('kindAudio') : '…';
-    const thumb = it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : `<span class="ph">${kindLbl}</span>`;
+    const thumb = it.thumb ? `<img src="${esc(it.thumb)}" alt="" draggable="false">` : `<span class="ph">${kindLbl}</span>`;
+    const done = it.st === 'done' && it.out;
+    const inRes = !many && !!sum && sum.one === it;   // con un solo archivo, descargar y compartir ya están en «Resultado»
     let btns = '';
-    if (it.st === 'done' && it.out) {
-      if (it.out.url) btns += `<a class="mini dark" href="${esc(it.out.url)}" download="${esc(it.out.name)}">${T('download')}</a>`;
-      if (it.out.share) btns += `<button class="mini" data-act="share" data-id="${it.id}">${T('share')}</button>`;
-      if (it.out.cmp) btns += `<button class="mini" data-act="cmp" data-id="${it.id}">${T('seeResult')}</button>`;
+    if (done) {
+      if (!inRes && it.out.url && !it.out.saved) btns += `<a class="mini dark" href="${esc(it.out.url)}" download="${esc(it.out.name)}">${T('download')}</a>`;
+      if (!inRes && it.out.share) btns += `<button class="mini" data-act="share" data-id="${it.id}">${T('share')}</button>`;
+      if (many && (it.out.cmp || it.out.gif || it.out.img)) btns += `<button class="mini" data-act="cmp" data-id="${it.id}">${T('seeResult')}</button>`;
+      if (it.out.note) btns += `<button class="i" data-tx="${esc(it.out.note)}" aria-label="${esc(T('details'))}"></button>`;
     }
     const ordered = !busy && (mergeOn() && it.kind === 'video' || pdfOn() && it.kind === 'img');
-    if (ordered) btns += `<button class="mini ghostx" data-act="up" data-id="${it.id}" aria-label="${esc(T('moveUp'))}">↑</button><button class="mini ghostx" data-act="down" data-id="${it.id}" aria-label="${esc(T('moveDown'))}">↓</button>`;
-    if (!busy) btns += `<button class="mini ghostx" data-act="rm" data-id="${it.id}" aria-label="${esc(T('remove') + ' ' + it.file.name)}">${T('remove')}</button>`;
+    if (ordered) btns += `<button class="mini" data-act="up" data-id="${it.id}" aria-label="${esc(T('moveUp'))}">${UPICON}</button><button class="mini" data-act="down" data-id="${it.id}" aria-label="${esc(T('moveDown'))}">${DOWNICON}</button>`;
+    const rm = busy ? '' : `<button class="x" data-act="rm" data-id="${it.id}" aria-label="${esc(T('remove') + ' ' + it.file.name)}">${XICON}</button>`;
     const bar = it.st === 'work' ? `<div class="qbar"><i style="width:${((it.pct || 0) * 100).toFixed(1)}%"></i></div>` : '';
-    return `<li class="qi ${it.st === 'merged' ? 'done' : it.st}" data-id="${it.id}" aria-current="${it === sel && items.length > 1}">
+    return `<li class="qi ${it.st === 'merged' ? 'done' : it.st}" data-id="${it.id}" aria-current="${it === sel && many}">
 <button class="qsel" data-act="sel" data-id="${it.id}" aria-label="${esc(T('selectFile', { n: it.file.name }))}">${thumb}</button>
-<div class="qmain"><div class="name"><span class="kind">${kindLbl}</span>${esc(it.file.name)}</div><div class="meta ${it.st === 'error' ? 'bad' : ''}">${statusText(it)}</div>${bar}${it.st === 'done' && it.out.note ? `<div class="meta">${esc(it.out.note)}</div>` : ''}</div>
-<div class="qbtns">${btns}</div></li>`;
+<div class="qmain" data-act="sel" data-id="${it.id}"><div class="name">${esc(it.file.name)}</div><div class="meta ${it.st === 'error' ? 'bad' : ''}">${statusText(it)}</div>${bar}</div>
+<div class="qbtns${ordered ? ' many' : done && btns.includes('mini') ? ' acts' : ''}">${btns}</div>${rm}</li>`;
   }).join(''));
-  $('qhint').classList.toggle('hidden', items.length < 2 || busy);
+  show('qhint', many && !busy && !mergeOn() && items.filter(x => x.info && jobOf(x)).length > 1);
+  show('clearAll', many && !busy); show('addMore', !busy);
 }
-
+const redraw = () => { drawTrimFrames(); drawStage(); refreshEstimate(); };
+// abre solas las herramientas que son lo principal del modo; en los demás quedan plegadas
+function autoTools() {
+  const it = sel, X = it && it.info ? ctxOf(it) : null;
+  show('trimBody', ['edit', 'gif', 'frames', 'sticker', 'up'].includes(goal) || !!(X && X.trimmed));
+  show('cropBody', goal === 'edit' && !!it && (it.kind === 'img' || it.kind === 'gif'));
+}
+function choose(it) { sel = it; selGen++; selView = null; show('selBody', !!it && handMode(it) && !hasMarks(it)); autoTools(); render(); redraw(); }
 $('queue').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const it = items.find(x => x.id === +b.dataset.id); if (!it) return;
   const act = b.dataset.act;
-  if (act === 'sel') { if (sel !== it) { sel = it; render(); drawTrimFrames(); drawCropFrame(); refreshEstimate(); } }
-  else if (act === 'rm' && !busy) { items = items.filter(x => x !== it); disposeItem(it); if (sel === it) sel = items[0] || null; if ($('compare').dataset.id == it.id) closeCompare(); render(); drawTrimFrames(); drawCropFrame(); refreshEstimate(); }
-  else if ((act === 'up' || act === 'down') && !busy) { const i = items.indexOf(it), j = i + (act === 'up' ? -1 : 1); if (j >= 0 && j < items.length) { [items[i], items[j]] = [items[j], items[i]]; render(); } }
-  else if (act === 'share') { try { await navigator.share({ files: [it.out.file], title: it.out.name }); } catch (x) {} }
-  else if (act === 'cmp') openCompare(it);
+  if (act === 'sel') { if (sel !== it && !busy) choose(it); }
+  else if (act === 'rm' && !busy) {
+    items = items.filter(x => x !== it); disposeItem(it);
+    if (it.st === 'done' || $('compare').dataset.id == it.id || !items.length) hideResult();
+    if (sel === it) choose(items.find(x => jobOf(x)) || items[0] || null); else render();
+  }
+  else if ((act === 'up' || act === 'down') && !busy) {
+    const i = items.indexOf(it), j = i + (act === 'up' ? -1 : 1);
+    if (j >= 0 && j < items.length) { [items[i], items[j]] = [items[j], items[i]]; render(); const n = $('queue').querySelector(`[data-act=${act}][data-id="${it.id}"]`); if (n) n.focus(); }
+  }
+  else if (act === 'share') shareOut(it);
+  else if (act === 'cmp') { openCompare(it); goTo('resSec'); }
 });
+async function shareOut(it) { try { await navigator.share({ files: [it.out.file], title: it.out.name }); } catch (x) {} }
 
 // ---------- opciones ----------
 function renderChips() {
-  const k = sel ? tgtKey(sel) : 'vt', list = CHIPS[{ vt: 'video', gt: 'gif', imt: 'img' }[k]], cur = opt[k];
-  setHTML($('sizes'), list.map(([v, u, s]) => `<button class="chip" data-v="${v}" data-u="${u}" aria-pressed="${v === cur.v && u === cur.u}">${v} ${u === '%' ? '%' : u}${s ? `<small>${T(s)}</small>` : ''}</button>`).join(''));
+  const k = sel ? tgtKey(sel) : 'vt', cur = opt[k];
+  const list = CHIPS[{ vt: 'video', gt: 'gif', imt: 'img' }[k]].filter(([v, u]) => k !== 'gt' || (sel.kind === 'video' ? u !== '%' : v !== 2));   // el % del original solo sirve si el original es un GIF
+  setHTML($('sizes'), list.map(([v, u, s]) => `<button class="chip" data-v="${v}" data-u="${u}">${v} ${u === '%' ? '%' : u}${s ? `<small>${T(s)}</small>` : ''}</button>`).join(''));
+  for (const b of $('sizes').children) b.setAttribute('aria-pressed', +b.dataset.v === cur.v && b.dataset.u === cur.u);
   if (document.activeElement !== $('amt')) $('amt').value = cur.v; $('unit').value = cur.u;
+  $('sHelp').textContent = T({ vt: 'sHelpV', gt: 'sHelpG', imt: 'sHelpI' }[k]);
 }
 function setTarget(v, u) { opt[sel ? tgtKey(sel) : 'vt'] = { v, u }; render(); }
 $('sizes').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b && !busy) setTarget(+b.dataset.v, b.dataset.u); });
 const custom = () => { const v = parseFloat($('amt').value); if (v > 0 && !busy) { opt[sel ? tgtKey(sel) : 'vt'] = { v, u: $('unit').value }; renderChips(); plan(); saveSettings(); } };
 $('amt').addEventListener('input', custom); $('unit').addEventListener('change', custom);
 const pressGroup = (id, attr, val) => $(id).querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x.dataset[attr] === val));
+
 // ---------- qué hacer ----------
 const ACC = { v: 'video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts', i: 'image/*,.heic,.heif,.hif,.tif,.tiff,.svg,.ico,.jfif,.avif', a: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac' };
 const ACCEPT = { compress: 'via', convert: 'via', edit: 'vi', up: 'vi', bg: 'i', gif: 'v', merge: 'v', audio: 'va', frames: 'v', sticker: 'vi' };
-// un sticker animado dura como máximo 10 s: un video largo empieza con los primeros 5 s elegidos
-function stkTrim(it) { if (goal === 'sticker' && it.kind === 'video' && it.trim && it.trim.a < 0.05 && it.trim.b > it.info.dur - 0.05 && it.info.dur > 10) it.trim = { a: 0, b: 5 }; }
+// un sticker animado dura como máximo 10 s: un video largo empieza con los primeros 5 s elegidos (y al salir de stickers vuelve a estar entero)
+function stkTrim(it) {
+  if (it.kind !== 'video' || !it.trim || !it.info) return;
+  if (goal === 'sticker') { if (it.trim.a < 0.05 && it.trim.b > it.info.dur - 0.05 && it.info.dur > 10) it.trim = it.autoTrim = { a: 0, b: 5 }; }
+  else if (it.autoTrim) { if (it.trim === it.autoTrim) it.trim = { a: 0, b: it.info.dur }; it.autoTrim = null; }
+}
 function setGoal(g) {
-  // los stickers terminados son del paquete: se apartan al cambiar de objetivo y vuelven al regresar
-  if (goal === 'sticker' && g !== 'sticker') { stkStash = items.filter(x => x.st === 'done' && x.out && x.out.stk); items = items.filter(x => !stkStash.includes(x)); if (stkStash.includes(sel)) sel = items[0] || null; }
-  if (g === 'sticker' && goal !== 'sticker' && stkStash.length) { items = stkStash.concat(items); stkStash = []; }
+  const was = goal;
+  // los stickers terminados son del paquete: se apartan al cambiar de modo y vuelven al regresar
+  if (was === 'sticker' && g !== 'sticker') { stkStash = items.filter(isStk); items = items.filter(x => !isStk(x)); if (!items.includes(sel)) sel = items[0] || null; }
+  // cada modo recuerda lo que ya hizo con cada archivo
+  for (const x of items) {
+    if (!x.info || isStk(x)) continue;
+    if (was && ['done', 'merged', 'error'].includes(x.st)) (x.keep = x.keep || {})[was] = { st: x.st, out: x.out, err: x.err, mergedName: x.mergedName };
+    const k = g && x.keep && x.keep[g];
+    Object.assign(x, { st: 'ready', out: null, err: '' }, k); if (k) delete x.keep[g];
+  }
+  if (g === 'sticker' && was !== 'sticker') { items = stkStash.concat(items); stkStash = []; }
   goal = g;
-  if (g === 'sticker') stkRestore();
   items.forEach(stkTrim);
   if (g === 'gif' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
-  if (g === 'edit' && !cropOpen()) $('cropBody').classList.remove('hidden');
-  // los archivos ya hechos vuelven a quedar listos para el nuevo objetivo
-  items.forEach(x => { if (x.st === 'done' || x.st === 'merged') { if (x.out && x.out.url) URL.revokeObjectURL(x.out.url); x.out = null; x.st = 'ready'; } });
-  closeCompare(); $('summary').classList.add('hidden'); $('runerr').classList.add('hidden');
-  render(); refreshEstimate(); drawTrimFrames(); drawCropFrame();
-  requestAnimationFrame(() => (items.length ? $('step2') : $('fileSec')).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  $('moreBox').open = g === 'edit';
+  selGen++; selView = null; show('selBody', !!sel && handMode(sel) && !hasMarks(sel));
+  if (was && sum) sums[was] = sum;
+  hideResult(); autoTools();
+  render(); redraw();
+  if (g === 'sticker') return stkRestore();
+  // al volver a un modo donde ya se terminó, el resultado sigue ahí (si los archivos son los mismos)
+  const s = sums[g]; delete sums[g];
+  if (s && s.tot === items.length && s.made.every(x => items.includes(x) && x.st === 'done')) { sum = s; renderQueue(); Promise.resolve(s.one && openCompare(s.one)).then(() => sum === s && renderSum()); }
 }
-$('goals').addEventListener('click', e => { const b = e.target.closest('.goal'); if (b && !busy) setGoal(b.dataset.g); });
-$('goalChange').addEventListener('click', () => { if (busy) return; goal = null; render(); $('goalSec').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-function renderGoals() {
-  setHTML($('goals'), GOAL_LIST.map(g => `<button class="goal" data-g="${g}"><span class="gicon">${icon(g)}</span><span><b>${esc(T('g_' + g))}</b><small>${esc(T('gs_' + g))}</small></span></button>`).join(''));
-  $('goals').classList.toggle('hidden', !!goal);
-  $('goalBar').classList.toggle('hidden', !goal);
-  $('goalChange').disabled = busy;
-  if (goal) { setHTML($('gbIcon'), icon(goal)); $('gbName').textContent = T('g_' + goal); $('gbSub').textContent = T('gs_' + goal); }
-  $('goalHint').classList.toggle('hidden', !!goal || !items.length);
-  $('fileSec').classList.toggle('hidden', !goal && !items.length);
-  $('step2').classList.toggle('hidden', !goal);
-  $('goSec').classList.toggle('hidden', !goal);
-  $('dropSub').textContent = T('drop_' + (goal || 'compress'));
-  $('file').accept = [...(ACCEPT[goal] || 'via')].map(k => ACC[k]).join(',');
+
+// Inicio: el bloque grande para soltar archivos; si ya hay uno cargado, pregunta qué hacer con él
+function renderHome() {
+  show('home', !goal); show('tool', !!goal);
+  if (goal) return;
+  const ok = items.filter(x => x.kind && x.st !== 'error'), wait = items.some(x => x.st === 'read'), bad = items.find(broken), ask = ok.length > 0 || wait;
+  const list = ok.length ? GOAL_LIST.filter(g => ok.some(x => GOALS[g][x.kind])) : ask ? [] : GOAL_LIST;
+  $('home').classList.toggle('ask', ask);
+  show('hero', !ask); show('how', !ask); show('homeClear', ask);
+  $('goalAsk').textContent = !ask ? T('askAny') : !ok.length ? T('askRead') : ok.length > 1 ? T('askN', { n: ok.length }) : T('ask_' + ok[0].kind);
+  $('askName').textContent = ask && ok.length === 1 ? ok[0].file.name : '';
+  const pic = ask && ok.length === 1 && ok[0].thumb; show('askPic', !!pic); if (pic && $('askPic').src !== pic) $('askPic').src = pic;
+  $('homeErr').textContent = bad ? `${bad.file.name}: ${bad.err}` : ''; show('homeErr', !!bad);
+  setHTML($('goals'), list.map(g => `<a class="goal" href="#${HASH[g]}" data-g="${g}"><span class="gicon">${icon(g)}</span><span><b>${esc(T('g_' + g))}</b><small>${esc(T('gs_' + g))}</small></span></a>`).join(''));
 }
 // Formatos a los que se puede convertir cada tipo de archivo
 let canAvif = false, canFlac = false;
@@ -419,123 +600,139 @@ $('cvFmt').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b || busy || !sel || !sel.kind) return;
   if (goal === 'audio') opt.af = b.dataset.f; else opt.cv[sel.kind] = b.dataset.f;
   if (b.dataset.f === 'gif' && sel.kind === 'video' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
-  render(); refreshEstimate(); drawCropFrame();
+  render(); refreshEstimate(); drawStage();
 });
 $('vmode').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; opt.vmode = b.dataset.m; render(); refreshEstimate(); });
 $('quals').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || busy) return; opt.qual = b.dataset.q; render(); refreshEstimate(); });
 ['res', 'vfmt', 'fps', 'rot', 'mute', 'speed', 'afx'].forEach(id => $(id).addEventListener('change', () => { render(); refreshEstimate(); }));
-['stkBg', 'bgModel'].forEach(id => $(id).addEventListener('change', () => { if ($(id).value === 'hand') { $('selBody').classList.remove('hidden'); requestAnimationFrame(() => $('selbox').scrollIntoView({ behavior: 'smooth', block: 'start' })); } }));
-['gmax', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'pdfOne', 'stkBg', 'stkBorder', 'stkFit', 'stkQual'].forEach(id => $(id).addEventListener('change', () => render()));
+['stkBg', 'bgModel'].forEach(id => $(id).addEventListener('change', () => { const hand = $(id).value === 'hand'; show('selBody', hand); if (hand) goTo('selbox', 'nearest'); }));
+['gmax', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'pdfOne', 'stkBg', 'stkBorder', 'stkFit', 'stkQual'].forEach(id => $(id).addEventListener('change', () => { render(); drawStage(); if (id === 'frMode') drawTrimFrames(); }));
 
 const readyX = x => (x.st === 'ready' || x.st === 'cancel') && !!jobOf(x);
+// ya hecho (o falló): con otras opciones se puede repetir sin volver a cargarlo
+const redoX = x => !!x.info && !x.restored && ['done', 'merged', 'error'].includes(x.st) && !!jobOf(x);
+const MOUSE = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const oneShot = () => jobOf(sel) === 'frames' && $('frMode').value === 'one';   // una foto: se elige un momento, no un trozo
+const WIDE = matchMedia('(min-width:1120px)');
+const toFile = () => goTo('fileSec', WIDE.matches ? 'nearest' : 'start');
+const pageTitle = () => goal ? T('g_' + goal) + ' · Kuma' : T('title');
+
 function render() {
-  // si el archivo elegido no sirve para este objetivo, se muestra uno que sí
-  if (goal && sel && sel.kind && !jobOf(sel)) { const f = items.find(x => jobOf(x)); if (f && f !== sel) { sel = f; setTimeout(() => { drawTrimFrames(); drawCropFrame(); refreshEstimate(); }); } }
-  renderQueue();
-  renderGoals();
-  renderSlots();
-  const it = sel, has = !!items.length, kind = it && it.kind ? it.kind : 'video', job = jobOf(it), isV = kind === 'video';
-  const edit = goal === 'edit';
+  // si el archivo elegido no sirve para este modo, se muestra uno que sí
+  if (goal && (!sel || (sel.st !== 'read' && !jobOf(sel)))) { const f = items.find(x => jobOf(x) && !isStk(x)); if (f && (goal !== 'sticker' || sel)) { sel = f; autoTools(); setTimeout(redraw); } }
+  document.title = pageTitle();
+  renderNav(); renderHome(); renderFavs(); paintSegs();
+  if (!goal) return paintInfos();
+
+  const stk = goal === 'sticker', edit = goal === 'edit', it = sel, kind = it && it.kind ? it.kind : 'video', job = jobOf(it);
+  const wait = items.some(x => x.st === 'read'), usable = items.some(x => x.info && jobOf(x)), ok = !!it && !!it.info && !!job;
+  // ----- encabezado -----
+  setHTML($('gbIcon'), icon(goal)); $('gbName').textContent = T('g_' + goal);
+  setHTML($('gbHelp'), `${esc(T('gs_' + goal))}.<small>${esc(T('fm_' + goal))}</small>`);
+  $('file').accept = [...ACCEPT[goal]].map(k => ACC[k]).join(',');
+  // ----- 1 · archivo -----
+  renderQueue(); renderSlots();
+  show('fileSec', !stk || !!it); show('drop', !stk && !usable && !wait); show('fileinfo', !stk && items.length > 0);
+  $('dropMain').textContent = T(MOUSE ? 'dropMouse' : 'dropTouch', { x: T('x_' + goal) });
+  $('t1').textContent = T(stk ? 's1stk' : items.length > 1 ? 's1n' : 's1'); $('n1').textContent = stk ? 2 : 1;
+  $('readerr').textContent = stk ? (it && it.st === 'error' ? it.err : '') : items.length && !usable && !wait && !items.every(broken) ? T('noneForGoal', { g: T('g_' + goal) }) : '';
+  show('readerr', !!$('readerr').textContent);
+  $('tool').classList.toggle('two', ok);
+  show('work', !stk || !!it);
+
+  // ----- 2 · opciones -----
+  show('step2', ok && !it.restored); show('n2', !stk); show('stkInfo', stk);
+  const comp = kind === 'video' && job === 'compress', g = gifJob(it) && job !== 'gedit', audio = job === 'audio', acomp = job === 'acomp', frames = job === 'frames';
+  const bg = job === 'bg' || job === 'gifbg', up = ['up', 'vup', 'gifup'].includes(job), imgc = job === 'img', q = opt.vmode === 'q';
   pressGroup('vmode', 'm', opt.vmode); pressGroup('quals', 'q', opt.qual);
-  const comp = isV && job === 'compress', g = gifJob(it), audio = job === 'audio', acomp = job === 'acomp', frames = job === 'frames';
-  const bg = job === 'bg' || job === 'gifbg', up = job === 'up' || job === 'vup' || job === 'gifup', imgc = job === 'img', iedit = job === 'iedit';
-  const merge = mergeOn();
-  $('vmodeBox').classList.toggle('hidden', !comp || edit);
-  $('qbox').classList.toggle('hidden', !((comp && !edit && opt.vmode === 'q') || acomp));
-  $('sbox').classList.toggle('hidden', !((g && job !== 'gedit') || (comp && !edit && opt.vmode === 's') || imgc));
-  $('optRow').classList.toggle('hidden', !(comp || (g && job !== 'gedit') || imgc || acomp || iedit));
-  $('qHelp').textContent = T(acomp ? 'qHelpAudio' : 'qHelp');
-  $('vidopts').classList.toggle('hidden', !(comp || iedit));
-  ['resWrap', 'vfmtWrap', 'fpsWrap', 'muteWrap'].forEach(id => $(id).classList.toggle('hidden', iedit));
-  $('resWrap').classList.toggle('hidden', iedit || edit);
-  $('gifopts').classList.toggle('hidden', !g || job === 'gedit');
-  $('imgcopts').classList.toggle('hidden', !imgc);
-  $('fxBox').classList.toggle('hidden', !(comp || audio || acomp || job === 'gif' || (g && kind === 'gif')));
-  $('afxWrap').classList.toggle('hidden', !(comp || audio || acomp) || (comp && $('mute').checked));
-  $('bgopts').classList.toggle('hidden', !bg);
-  $('bgColor').classList.toggle('hidden', $('bgFill').value !== 'custom');
-  $('upopts').classList.toggle('hidden', !up);
-  $('frameopts').classList.toggle('hidden', !frames);
-  $('frEveryWrap').classList.toggle('hidden', $('frMode').value !== 'many');
-  $('stkopts').classList.toggle('hidden', job !== 'stk');
-  const cv = !!it && !!it.kind && !!job && (goal === 'convert' || goal === 'audio');
-  $('cvBox').classList.toggle('hidden', !cv);
+  show('vmodeBox', comp && !edit);
+  show('qbox', (comp && !edit && q) || acomp); $('qHelp').textContent = T(acomp ? 'qHelpAudio' : 'qHelp');
+  show('sbox', g || imgc || (comp && !edit && !q));
+  show('vidopts', comp); show('resWrap', !edit); show('gifopts', g); show('imgcopts', imgc);
+  show('optRow', comp || g || imgc || acomp);
+  show('bgopts', bg); show('bgColor', $('bgFill').value === 'custom');
+  show('upopts', up); show('frameopts', frames); show('frEveryWrap', $('frMode').value === 'many'); show('stkopts', job === 'stk');
+  // con calidad automática la resolución no se toca: "automática" y "la original" serían lo mismo
+  $('resAuto').textContent = T(q ? 'resOrig' : 'resAuto'); $('resOrig').hidden = q; if (q && $('res').value === 'orig') $('res').value = 'auto';
+  $('resNote').textContent = T(q ? 'resNoteQ' : 'resNoteS');
+  const cv = ok && (goal === 'convert' || goal === 'audio');
+  show('cvBox', cv);
   if (cv) {
-    const list = convList(kind), cur = curFmt(kind);
+    const same = kind === 'img' ? new Set(items.filter(x => x.kind === 'img' && x.info).map(x => String(x.info.fmt).toLowerCase())) : new Set();
+    const list = convList(kind).filter(([f]) => !(same.size === 1 && same.has(f))), cur = curFmt(kind);   // convertirla a lo que ya es no haría nada
     if (!list.some(([f]) => f === cur)) { if (goal === 'audio') opt.af = list[0][0]; else opt.cv[kind] = list[0][0]; }
-    $('cvLbl').textContent = goal === 'audio' ? T('cvAudioLbl') : T('cvLbl', { f: (it.info && it.info.fmt) || (kind === 'gif' ? 'GIF' : T('kind_' + kind)) });
-    setHTML($('cvFmt'), list.map(([f, h]) => `<button class="chip" data-f="${f}" aria-pressed="${curFmt(kind) === f}">${f === 'webm' ? 'WebM' : f === 'webp' ? 'WebP' : f.toUpperCase()}</button>`).join(''));
+    $('cvLbl').textContent = goal === 'audio' ? T('cvAudioLbl') : T('cvLbl', { f: it.info.fmt || (kind === 'gif' ? 'GIF' : T('kind_' + kind)) });
+    setHTML($('cvFmt'), list.map(([f]) => `<button class="chip" data-f="${f}">${f === 'webm' ? 'WebM' : f === 'webp' ? 'WebP' : f.toUpperCase()}</button>`).join(''));
+    pressGroup('cvFmt', 'f', curFmt(kind));
     const hk = (list.find(([f]) => f === curFmt(kind)) || [])[1];
     $('cvNote').textContent = hk ? T(hk) : '';
   }
-  const nImg = items.filter(x => x.kind === 'img' && x.st !== 'error').length;
-  $('pdfOneBox').classList.toggle('hidden', !(goal === 'convert' && opt.cv.img === 'pdf' && nImg > 1));
-  $('audioNote').classList.add('hidden');
-  $('gifFromVideo').classList.toggle('hidden', !(isV && job === 'gif'));
-  $('resAuto').textContent = comp && opt.vmode === 'q' ? T('resKeep') : T('resAuto');
-  $('resNote').textContent = comp && opt.vmode === 'q' ? T('resNoteQ') : T('resNoteS');
-  $('editNote').classList.toggle('hidden', !edit);
-  $('applyAll').classList.add('hidden');   // ya lo dice la nota del resumen
-  aiNote(has ? job : '');
-  renderChips();
-  renderTrim();
-  renderCrop();
-  renderSel();
+  show('pdfOneBox', goal === 'convert' && opt.cv.img === 'pdf' && items.filter(x => x.kind === 'img' && !broken(x)).length > 1);
+  // más opciones: solo las que valen para este trabajo; en "Recortar y editar" van a la vista
+  show('rotWrap', comp || job === 'iedit'); show('speedWrap', SPEED_JOBS.includes(job));
+  show('afxWrap', (comp && !$('mute').checked) || audio || acomp);
+  show('fpsWrap', comp && !edit); show('muteWrap', comp);
+  show('stkFitWrap', job === 'stk'); show('stkQualWrap', job === 'stk');
+  show('aiModeBox', bg || up || (job === 'stk' && $('stkBg').value !== 'no'));
+  show('moreBox', [...$('moreBox').children].some(x => x.tagName !== 'SUMMARY' && !x.classList.contains('hidden')));
+  $('moreBox').classList.toggle('flat', edit);
+  aiNote(ok ? job : '');
+  renderChips(); renderTrim(); renderCrop(); renderSel(); renderStage();
+
+  // ----- el botón -----
   plan();
-  renderFavs();
-  renderPack();
-  const todo = items.filter(readyX).length, n = items.filter(x => readyX(x) || x.st === 'done').length;
-  const mergeN = merge ? items.filter(x => x.kind === 'video' && readyX(x)).length : 0;
-  const pdfN = pdfOn() ? items.filter(x => x.kind === 'img' && readyX(x)).length : 0;
-  $('go').disabled = busy || !todo;
-  if (goal === 'sticker') {
-    // modo paquete: se trabaja un sticker a la vez (el de la casilla elegida)
-    const can = !!sel && !sel.restored && (readyX(sel) || sel.st === 'done') && !(handMode(sel) && !hasMarks(sel));
-    $('go').disabled = busy || !can;
-    $('go').textContent = T(sel && sel.st === 'done' ? 'stkRedo' : 'stkSave');
-    $('stkDiscard').classList.toggle('hidden', !sel || busy);
-    $('stkDiscard').textContent = T(sel && sel.st === 'done' ? 'stkRemove' : 'stkDiscard');
-    $('ready').classList.toggle('hidden', busy || !sel);
-    $('step2').classList.toggle('hidden', !sel || !!sel.restored);
-    $('go').classList.toggle('hidden', !!(sel && sel.restored));
-    $('readyNote').textContent = !sel ? '' : sel.restored ? T('stkSavedOne') : handMode(sel) && !hasMarks(sel) ? T('selNeedMarks') : T('stkSaveNote');
-    saveSettings();
-    return;
-  }
-  $('stkDiscard').classList.add('hidden'); $('go').classList.remove('hidden');
-  const GO = { compress: edit ? 'goSave' : 'compress', gif: kind === 'gif' ? 'compress' : 'makeGif', gedit: 'goSave', audio: goal === 'convert' || kind === 'audio' ? 'goConv' : 'extractAudio', acomp: 'compress', frames: 'goFrames', bg: 'goBg', gifbg: 'goBg', up: 'goUp', vup: 'goUp', gifup: 'goUp', img: 'goImg', iconv: 'goConv', vconv: 'goConv', gconv: 'goConv', iedit: 'goSave', stk: 'goStk' };
-  $('go').textContent = !has || !job ? T(goal ? 'go_' + goal : 'compress') : mergeN > 1 && todo === mergeN ? T('mergeGo', { n: mergeN }) : pdfN > 1 && todo === pdfN ? T('pdfGo', { n: pdfN }) : todo > 1 ? T('processN', { n: todo }) : T(GO[job] || 'compress');
-  $('readyNote').textContent = !n ? (has && goal ? T('noneForGoal', { g: T('g_' + goal) }) : '') : kind === 'gif' ? T('noteGif') : kind === 'img' ? T('noteImg') : kind === 'audio' ? T('noteImg') : job === 'vconv' ? '' : T('noteVideo');
-  if (it && handMode(it) && !hasMarks(it) && readyX(it)) { $('go').disabled = true; $('readyNote').textContent = T('selNeedMarks'); }
+  const todo = items.filter(readyX).length, redo = items.filter(redoX).length, nv = items.filter(x => x.kind === 'video' && !broken(x)).length;
+  let label = T('go_' + (goal === 'audio' && kind === 'audio' ? 'convert' : goal)), off = wait, note = '';
+  if (goal === 'merge') { if (nv < 2) { off = true; note = T('mergeNeed'); } else label = T('mergeGo', { n: nv }); }
+  else if (pdfOn() && items.filter(readyX).every(x => x.kind === 'img')) label = T('pdfGo');
+  else if (todo > 1) label = T('goN', { a: label, n: todo });
+  if (!todo && redo) label = T('goAgain', { a: label });
+  if (stk) { off = !ok || !(readyX(it) || redoX(it)); label = T(it && it.st === 'done' ? 'stkRedo' : 'stkSave'); if (it && it.restored) note = T('stkSavedOne'); }
+  if (ok && !it.restored && handMode(it) && !hasMarks(it)) { off = true; note = T('selNeedMarks'); }
+  $('go').textContent = label; $('go').disabled = busy || off || !(todo || redo);
+  $('go').classList.toggle('again', !stk && !todo && !!redo);
+  show('go', !(it && it.restored));
+  show('stkDiscard', stk && !!it && !busy); $('stkDiscard').textContent = T(it && it.st === 'done' ? 'stkRemove' : 'stkDiscard');
+  $('readyNote').textContent = note;
+  show('plan', ok && !it.restored);
+  show('goSec', busy || (ok && items.some(x => readyX(x) || redoX(x))) || (stk && !!it)); show('ready', !busy); show('working', busy);
+
+  // ----- 3 · resultado -----
+  renderPack(); paintRes(); paintInfos();
   saveSettings();
 }
 
-// ---------- recortar ----------
+// ---------- cortar un trozo ----------
 let trimGen = 0;
 function renderTrim() {
-  const it = sel, show = !!it && (it.kind === 'video' || it.kind === 'audio') && it.st !== 'read' && it.st !== 'error' && !!it.info && trimOn(it) && !mergeOn();
-  $('trimbox').classList.toggle('hidden', !show);
-  if (!show) return;
-  $('trimbox').querySelector('.frames').classList.toggle('noframes', it.kind === 'audio');
-  $('trimTitle').textContent = T(goal === 'edit' ? 'trimTitleEdit' : 'trimTitle');
-  $('trimHelp').textContent = T(jobOf(it) === 'frames' ? 'trimHelpFrames' : it.kind === 'audio' ? 'trimHelpAudio' : 'trimHelp');
+  const it = sel, on = !!it && (it.kind === 'video' || it.kind === 'audio') && !!it.info && !it.restored && trimOn(it) && !mergeOn();
+  show('trimbox', on);
+  if (!on) return;
+  const open = shown('trimBody'), X = ctxOf(it), fr = jobOf(it) === 'frames', one = oneShot();
+  $('trimBody').classList.toggle('single', one); $('trimBody').querySelector('label').textContent = T(one ? 'moment' : 'start');
+  $('trimBody').querySelector('.frames').classList.toggle('noframes', it.kind === 'audio');
+  $('trimTitle').textContent = T(fr ? 'trimTitleFrames' : 'trimTitle');
+  setHTML($('trimHelp'), T(fr ? 'trimHelpFrames' : it.kind === 'audio' ? 'trimHelpAudio' : 'trimHelp'));
+  $('trimToggle').textContent = T(open ? 'cropDone' : X.trimmed ? 'cropEdit' : one ? 'pickOpen' : 'trimOpen'); $('trimToggle').setAttribute('aria-expanded', open); $('trimToggle').disabled = busy;
   const D = it.info.dur, tr = it.trim;
   for (const [id, v] of [['ra', tr.a], ['rb', tr.b]]) { const r = $(id); r.max = D; r.step = Math.max(0.05, D / 2000); r.value = v; r.disabled = busy; }
   if (document.activeElement !== $('ta')) $('ta').value = tPrec(tr.a);
   if (document.activeElement !== $('tb')) $('tb').value = tPrec(tr.b);
   $('ta').disabled = $('tb').disabled = $('trimAll').disabled = busy;
-  $('trimLen').textContent = T('trimLen', { d: t(tr.b - tr.a), tot: t(D) });
+  show('trimAll', X.trimmed && !one);
+  $('trimLen').textContent = X.trimmed && !one ? T('trimLen', { d: t(tr.b - tr.a), tot: t(D) }) : '';
   $('trimFill').style.left = (tr.a / D * 100) + '%'; $('trimFill').style.right = (100 - tr.b / D * 100) + '%';
 }
+$('trimToggle').addEventListener('click', () => { show('trimBody', !shown('trimBody')); renderTrim(); renderStage(); drawTrimFrames(); drawStage(); });
 let trimTimer = null;
 function setTrim(a, b, which) {
   const it = sel; if (!it || !it.trim || busy) return;
-  const D = it.info.dur, minLen = Math.min(0.5, D);
+  const D = it.info.dur, one = oneShot(), minLen = Math.min(one ? 0.04 : 0.5, D); if (one) b = D;
   a = Math.max(0, Math.min(a, D)); b = Math.max(0, Math.min(b, D));
   if (b - a < minLen) { if (which === 'a') a = Math.max(0, b - minLen); else b = Math.min(D, a + minLen); }
   it.trim = { a, b }; it.est = null;
   render();
-  clearTimeout(trimTimer); trimTimer = setTimeout(() => { drawTrimFrames(which); refreshEstimate(); }, 250);
+  clearTimeout(trimTimer); trimTimer = setTimeout(() => { drawTrimFrames(which); drawStage(); refreshEstimate(); }, 250);
 }
 $('ra').addEventListener('input', e => setTrim(+e.target.value, sel.trim.b, 'a'));
 $('rb').addEventListener('input', e => setTrim(sel.trim.a, +e.target.value, 'b'));
@@ -546,13 +743,14 @@ $('trimAll').addEventListener('click', () => sel && setTrim(0, sel.info.dur, 'bo
 let trimSink = null;   // {file, input, sink}
 async function drawTrimFrames(which = 'both') {
   const it = sel;
-  if (!it || it.kind !== 'video' || !it.info || it.st === 'error' || !trimOn(it)) return;
+  if (!it || it.kind !== 'video' || !it.info || !trimOn(it) || !shown('trimBody')) return;
   const g = ++trimGen;
   try {
-    if (!trimSink || trimSink.file !== it.file) {
+    const one = oneShot(), w = one ? 1100 : 480;
+    if (!trimSink || trimSink.file !== it.file || trimSink.w !== w) {
       if (trimSink) try { trimSink.input.dispose(); } catch (e) {}
       const input = mkInput(it.file), v = await input.getPrimaryVideoTrack();
-      trimSink = { file: it.file, input, sink: new M.CanvasSink(v, { width: Math.min(480, v.displayWidth), poolSize: 2 }) };
+      trimSink = { file: it.file, w, input, sink: new M.CanvasSink(v, { width: Math.min(w, v.displayWidth), poolSize: 2 }) };
     }
     const draw = async (canvasId, time) => {
       const fr = await trimSink.sink.getCanvas(Math.min(time, it.info.dur - 0.04));
@@ -560,7 +758,7 @@ async function drawTrimFrames(which = 'both') {
       const c = $(canvasId); c.width = fr.canvas.width; c.height = fr.canvas.height; c.getContext('2d').drawImage(fr.canvas, 0, 0);
     };
     if (which !== 'b') await draw('fa', it.trim.a);
-    if (which !== 'a') await draw('fb', Math.max(0, it.trim.b - 0.05));
+    if (which !== 'a' && !one) await draw('fb', Math.max(0, it.trim.b - 0.05));
   } catch (e) { console.warn(e); }
 }
 
@@ -764,7 +962,7 @@ async function sizeConfig(X, tb, onStep) {
 let estGen = 0;
 async function refreshEstimate() {
   const it = sel;
-  if (!it || it.kind !== 'video' || !it.info || it.st === 'error' || it.st === 'read' || jobOf(it) !== 'compress' || VM() !== 'q' || busy || mergeOn()) return;
+  if (!it || it.kind !== 'video' || !it.info || jobOf(it) !== 'compress' || VM() !== 'q' || busy || mergeOn()) return;
   const g = ++estGen; it.est = null; plan();
   if (sampConv && sampConv.g != null && sampConv.g !== g) try { sampConv.cancel(); } catch (e) {}
   try { const r = await withFallback(() => qualityConfig(ctxOf(it), g)); if (g === estGen) { it.est = r; plan(); } }
@@ -1071,142 +1269,131 @@ async function runGif(it, sink) {
   } finally { src.close && src.close(); }
 }
 
-// ---------- resumen antes de comprimir ----------
+// ---------- lo que va a salir (arriba del botón) ----------
+// l = etiqueta, s = lo grande, p = tamaño nuevo ÷ original (barra), d = detalle que sale en el «!», w = avisos que sí hay que ver
 function plan() {
-  const w = $('pWarn'); w.className = 'note'; w.textContent = '';
-  const it = sel;
-  $('pLbl').textContent = T('willNotExceed');
-  if (!it || !it.info) { $('pSize').textContent = it ? '…' : '—'; $('pDet').textContent = it && it.st === 'error' ? it.err : T('pickFirst'); return; }
-  const X = ctxOf(it), job = jobOf(it), tb = targetBytes(it), red = Math.max(0, Math.round((1 - tb / it.file.size) * 100));
-  const batch = items.filter(x => x.kind === it.kind && jobOf(x)).length > 1 ? ' ' + T('batchNote') : '';
-  const arrow = (a, b) => `${a} → ${b.toUpperCase()}`;
-  if (!job) { $('pLbl').textContent = ''; $('pSize').textContent = '—'; $('pDet').textContent = T('notForGoal', { g: T('g_' + goal) }); return; }
+  const P = { l: '', s: '—', p: null, d: [], w: [], bad: false }, it = sel;
+  if (it && it.info && jobOf(it)) {
+    planOf(it, P, (s, bad) => { P.w.push(s); if (bad) P.bad = true; });
+    if (items.filter(x => x.kind === it.kind && readyX(x)).length > 1 && !mergeOn() && !pdfOn() && goal !== 'sticker') P.d.push(esc(T('batchNote')));
+  }
+  $('pLbl').textContent = P.l; setHTML($('pSize'), esc(P.s).replace(' → ', ` ${TOICON} `)); setHTML($('pDet'), P.d.filter(Boolean).join('<br>'));
+  const cut = P.p == null ? 0 : Math.round((1 - P.p) * 100);
+  show('pBar', P.p != null); if (P.p != null) $('pBar').firstElementChild.style.width = Math.max(4, Math.min(100, P.p * 100)) + '%';
+  show('pPct', cut > 0); $('pPct').textContent = T('minus', { p: cut });
+  const w = $('pWarn'); w.className = 'note' + (P.w.length ? ' alert' : '') + (P.bad ? ' bad' : ''); w.textContent = P.w.join(' ');
+  $('plan').querySelector('.i').classList.toggle('hidden', !$('pDet').textContent.trim());
+  if (tipOf && tipOf.dataset.src === 'pDet') paintInfos();
+}
+function planOf(it, P, warn) {
+  const X = ctxOf(it), job = jobOf(it), tb = targetBytes(it), orig = `${esc(T('original'))}: ${esc(fmt(it.file.size))}`;
+  const arrow = (a, b) => `${a} → ${b.toUpperCase()}`, dim = (w, h) => `${Math.round(w)}×${Math.round(h)}`;
   if (job === 'audio' || job === 'acomp') {
-    const { fk, lim } = audioTarget(it), ap = audioOutPlan(X, fk, lim);
-    $('pLbl').textContent = T('willBe');
-    $('pSize').textContent = ap.kept ? '≈ ' + fmt(ap.rate * X.dur / X.spd + 4000) : '—';
-    $('pDet').innerHTML = ap.kept ? esc(arrow(it.info.fmt || T('kind_' + it.kind), fk) + ' · ' + T('audioPlan', { n: ap.note })) : esc(T('noAudioTrack'));
-    if (job === 'acomp' && ap.kept && ap.rate * X.dur / X.spd >= it.file.size * 0.9) { w.textContent = T('alreadySmall'); w.classList.add('bad'); }
-    if (batch) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
+    const { fk, lim } = audioTarget(it), ap = audioOutPlan(X, fk, lim), size = ap.rate * X.dur / X.spd + 4000;
+    P.l = T('willBe');
+    if (!ap.kept) return warn(T('noAudioTrack'), true);
+    P.s = fmt(size); P.d.push(esc(arrow(it.info.fmt || T('kind_' + it.kind), fk)), esc(T('audioPlan', { n: ap.note })));
+    if (job === 'acomp') { P.p = size / it.file.size; P.d.unshift(orig); if (P.p >= 0.9) warn(T('alreadyAudio'), true); }
     return;
   }
   if (job === 'stk') {
-    const anim = stkAnimated(it), o = stkOpt();
-    $('pLbl').textContent = T('stkPlanLbl'); $('pSize').textContent = anim ? T('stkAnimT') : T('stkStillT');
-    const secs = it.kind === 'video' ? Math.min(X.dur, STK.secs) : it.kind === 'gif' ? Math.min(it.info.total / 1000, STK.secs) : 0;
-    $('pDet').innerHTML = esc(T(anim ? 'stkPlanAnim' : 'stkPlanStill', { d: dec(secs.toFixed(1)) }));
-    const ws = [];
-    if (anim && (it.kind === 'video' ? X.dur : it.info.total / 1000) > STK.secs + 0.05) { ws.push(T('stkCutPlan')); w.classList.add('bad'); }
-    if (hasSel(it)) ws.push(T('selUsed'));
-    if (anim && (o.bg !== 'no' || hasSel(it))) ws.push(T('stkBgSlow', { n: it.kind === 'gif' ? Math.min(it.info.n, Math.round(it.info.n * Math.min(1, STK.secs * 1000 / it.info.total))) : Math.round(secs * (phone ? Math.min(STK_Q[o.q].fps, 10) : STK_Q[o.q].fps)) }));
-    canWebp().then(ok => { if (!ok && sel === it) { w.textContent = T('stkNoWebp'); w.classList.add('bad'); } });
-    w.textContent = ws.join(' ');
+    const anim = stkAnimated(it), o = stkOpt(), secs = it.kind === 'video' ? Math.min(X.dur, STK.secs) : it.kind === 'gif' ? Math.min(it.info.total / 1000, STK.secs) : 0;
+    P.l = T('stkPlanLbl'); P.s = T(anim ? 'stkAnimT' : 'stkStillT');
+    P.d.push(esc(T(anim ? 'stkPlanAnim' : 'stkPlanStill', { d: dec(secs.toFixed(1)) })), hasSel(it) ? esc(T('selUsed')) : '');
+    if (anim && (it.kind === 'video' ? X.dur : it.info.total / 1000) > STK.secs + 0.05) warn(T('stkCutPlan'));
+    if (anim && (o.bg !== 'no' || hasSel(it))) warn(T('stkBgSlow', { n: it.kind === 'gif' ? Math.min(it.info.n, Math.round(it.info.n * Math.min(1, STK.secs * 1000 / it.info.total))) : Math.round(secs * (phone ? Math.min(STK_Q[o.q].fps, 10) : STK_Q[o.q].fps)) }));
+    canWebp().then(ok => { if (!ok && sel === it) { const w = $('pWarn'); w.textContent = T('stkNoWebp'); w.className = 'note alert bad'; } });
     return;
   }
   if (job === 'vconv') {
     const c = convPlan(it);
-    $('pLbl').textContent = T('convLbl'); $('pSize').textContent = arrow(it.info.fmt || T('kindVideo'), c.F.ext);
-    $('pDet').textContent = c.copyV ? T('planCopy') : T('planEncode', { c: CODEC_LBL[c.F.v] });
-    if (c.dropA) w.classList.add('bad');
-    w.textContent = [c.dropA ? T('audioDropped') : '', it.info.subs ? T('subsLost') : '', batch.trim()].filter(Boolean).join(' ');
+    P.l = T('convLbl'); P.s = arrow(it.info.fmt || T('kindVideo'), c.F.ext);
+    P.d.push(esc(c.copyV ? T('planCopy') : T('planEncode', { c: CODEC_LBL[c.F.v] })));
+    if (c.dropA) warn(T('audioDropped'), true);
+    if (it.info.subs) warn(T('subsLost'));
     return;
   }
   if (job === 'gconv') {
-    $('pLbl').textContent = T('convLbl'); $('pSize').textContent = arrow('GIF', opt.cv.gif);
-    $('pDet').textContent = T('planGifVideo', { w: evenDown(X.w), h: evenDown(X.h), n: it.info.n });
-    if (batch) w.textContent = batch.trim();
+    P.l = T('convLbl'); P.s = arrow('GIF', opt.cv.gif);
+    P.d.push(esc(T('planGifVideo', { w: evenDown(X.w), h: evenDown(X.h), n: it.info.n })));
     return;
   }
   if (job === 'iconv' || job === 'iedit') {
-    const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind], sw = job === 'iedit' && rotDeg() % 180;
-    const W = Math.round(sw ? X.h : X.w), H = Math.round(sw ? X.w : X.h);
-    $('pLbl').textContent = T('convLbl'); $('pSize').textContent = arrow(it.kind === 'gif' ? 'GIF' : it.info.fmt || T('kindImg'), k);
-    $('pDet').textContent = k === 'ico' ? T('planIco') : k === 'pdf' ? (pdfOn() ? T('planPdfOne', { n: items.filter(x => x.kind === 'img' && readyX(x)).length }) : T('planPdf')) : T('planImg', { w: W, h: H }) + (job === 'iedit' ? ' ' + T('planEditImg') : '');
-    if (it.info.alpha && ['jpg', 'bmp', 'pdf'].includes(k)) w.textContent = T('alphaLost');
-    if (it.kind === 'gif') w.textContent = T('gifFirstNote');
-    if (batch && !pdfOn()) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
+    const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind], sw = job === 'iedit' && rotDeg() % 180, W = sw ? X.h : X.w, H = sw ? X.w : X.h;
+    if (job === 'iedit') { P.l = T('resultLbl'); P.s = dim(W, H); }
+    else { P.l = T('convLbl'); P.s = arrow(it.kind === 'gif' ? 'GIF' : it.info.fmt || T('kindImg'), k); }
+    P.d.push(esc(k === 'ico' ? T('planIco') : k === 'pdf' ? (pdfOn() ? T('planPdfOne', { n: items.filter(x => x.kind === 'img' && !broken(x)).length }) : T('planPdf')) : job === 'iedit' ? k.toUpperCase() : T('planImg', { w: Math.round(W), h: Math.round(H) })));
+    if (it.info.alpha && ['jpg', 'bmp', 'pdf'].includes(k)) warn(T('alphaLost'));
+    if (it.kind === 'gif') warn(T('gifFirstNote'));
     return;
   }
-  if (job === 'gedit') {
-    $('pLbl').textContent = T('resultLbl'); $('pSize').textContent = `${Math.round(X.w)}×${Math.round(X.h)}`;
-    $('pDet').textContent = T('planGifEdit', { n: it.info.n });
-    return;
-  }
+  if (job === 'gedit') { P.l = T('resultLbl'); P.s = dim(X.w, X.h); P.d.push(esc(T('planGifEdit', { n: it.info.n }))); return; }
   if (job === 'frames') {
-    const m = $('frMode').value;
-    $('pLbl').textContent = T('willSave');
-    $('pSize').textContent = m === 'one' ? tPrec(X.a) : m === 'sheet' ? '4 × 4' : String(Math.min(600, Math.floor(X.dur / (+$('frEvery').value || 5)) + 1));
-    $('pDet').textContent = T(m === 'one' ? 'planFrOne' : m === 'sheet' ? 'planFrSheet' : 'planFrMany', { w: X.w, h: X.h, t: tPrec(X.a), e: $('frEvery').value });
+    const m = $('frMode').value, v = { w: X.w, h: X.h };
+    P.l = T(m === 'one' ? 'frLblOne' : 'willSave');
+    P.s = m === 'one' ? tPrec(X.a) : m === 'sheet' ? T('frN16') : T('frNN', { n: Math.min(600, Math.floor(X.dur / (+$('frEvery').value || 5)) + 1) });
+    P.d.push(esc(T(m === 'one' ? 'frPlanOne' : m === 'sheet' ? 'frPlanSheet' : 'frPlanMany', v)));
     return;
   }
   if (job === 'vup' || job === 'gifup') {
     const L = mvUp(it), n = job === 'vup' ? Math.round(X.dur * L.fps) : it.info.n;
-    $('pLbl').textContent = T('resultLbl');
-    $('pSize').textContent = `${L.ow}×${L.oh}`;
-    $('pDet').textContent = T('planMvUp', { w: Math.round(X.w), h: Math.round(X.h), s: L.sc, n });
-    w.textContent = [L.ow <= X.w * 1.1 ? T('mvUpAlreadyBig') : L.k < 1 ? T('mvUpReduced', { w: L.w, h: L.h }) : '', T(n > 300 ? 'mvUpSlowLong' : it.kind === 'gif' ? 'mvUpSlowGif' : 'mvUpSlow', { n })].filter(Boolean).join(' ');
+    P.l = T('resultLbl'); P.s = `${L.ow}×${L.oh}`;
+    P.d.push(esc(T('planMvUp', { w: Math.round(X.w), h: Math.round(X.h), s: L.sc, n })), L.k < 1 ? esc(T('mvUpReduced', { w: L.w, h: L.h })) : '');
+    if (L.ow <= X.w * 1.1) warn(T('mvUpAlreadyBig'));
+    warn(T(n <= 24 ? 'mvUpFew' : it.kind === 'gif' ? 'mvUpMins' : n > 300 ? 'mvUpSlowLong' : 'mvUpSlow', { n }), it.kind !== 'gif' && n > 300);
     return;
   }
-  if (job === 'bg' || job === 'up') {
-    const sc = +$('upScale').value, fill = $('bgFill').value;
-    $('pLbl').textContent = T('resultLbl');
-    if (job === 'bg') { $('pSize').textContent = `${X.w}×${X.h}`; $('pDet').textContent = T('planBg', { m: T(bgM() === 'anime' ? 'bgAnime' : 'bgPhoto'), f: T(fill === 'none' ? 'planTransp' : 'planFilled') }); if (hasSel(it)) w.textContent = T('selUsed'); }
-    else { const L = upIn(X.w, X.h, sc), ow = L.w * sc, oh = L.h * sc; $('pSize').textContent = `${ow}×${oh}`; $('pDet').textContent = T('planUp', { w: Math.round(X.w), h: Math.round(X.h), s: sc }); if (L.k < 1) { w.textContent = T(phone ? 'upTooBigPhone' : 'upTooBig', { w: ow, h: oh }); } }
-    if (batch) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
+  if (job === 'bg') {
+    P.l = T('resultLbl'); P.s = dim(X.w, X.h);
+    P.d.push(hasSel(it) ? esc(T('selUsed')) : esc(T('planBg', { m: T(bgM() === 'anime' ? 'bgAnime' : 'bgPhoto'), f: '' })), esc(T($('bgFill').value === 'none' ? 'planTransp' : 'planFilled')));
     return;
   }
-  if (job === 'img') {
-    $('pSize').textContent = fmt(tb);
-    $('pDet').innerHTML = `${esc(T('original'))}: <b>${X.w}×${X.h}</b>, ${esc(fmt(it.file.size))}<br>` + T('reducedBy', { p: red });
-    if (tb >= it.file.size * 0.95) { w.textContent = T('alreadySmall'); w.classList.add('bad'); }
-    if (batch) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
+  if (job === 'up') {
+    const sc = +$('upScale').value, L = upIn(X.w, X.h, sc), ow = L.w * sc, oh = L.h * sc;
+    P.l = T('resultLbl'); P.s = `${ow}×${oh}`; P.d.push(esc(T('planUp', { w: Math.round(X.w), h: Math.round(X.h), s: sc })));
+    if (L.k < 1) warn(T('upTooBig', { w: ow, h: oh }));
     return;
   }
   if (job === 'compress' && mergeOn()) {
-    const vids = items.filter(x => x.kind === 'video' && x.info && x.st !== 'error');
+    const vids = items.filter(x => x.kind === 'video' && x.info);
+    if (vids.length < 2) return;
     const tot = vids.reduce((a, x) => { const Y = ctxOf(x); return a + Y.dur / Y.spd; }, 0), d = dimsFor(ctxOf(vids[0]), resCandidates(ctxOf(vids[0]))[0]);
-    $('pLbl').textContent = T('mergeLbl'); $('pSize').textContent = t(tot);
-    $('pDet').textContent = T('mergeDet', { n: vids.length, w: d.W, h: d.H });
-    w.textContent = T('mergeWarn');
+    P.l = T('mergeLbl'); P.s = t(tot); P.d.push(esc(T('mergeDet', { n: vids.length, w: d.W, h: d.H })));
     return;
   }
   if (job === 'compress') {
-    const subs = it.info.subs ? T('subsLost') : '';
+    const subs = () => { if (it.info.subs) warn(T('subsLost')); };
+    P.d.push(orig);
     if (VM() === 'q') {
-      $('pLbl').textContent = T('willWeigh');
+      P.l = T('willBe');
       const e = it.est;
-      if (!e) { $('pSize').textContent = T('calculating'); $('pDet').textContent = T('calcDetail'); }
-      else if (e.error) { $('pSize').textContent = '—'; $('pDet').textContent = T('calcFailed'); }
+      if (!e) { P.s = T('calculating'); P.d = [esc(T('calcDetail'))]; }
+      else if (e.error) P.d = [esc(T('calcFailed'))];
       else {
-        const c = e.c, r = Math.round((1 - e.bytes / it.file.size) * 100);
-        $('pSize').textContent = fmt(e.bytes);
-        $('pDet').innerHTML = `${esc(CODEC_NAME[c.codec])}, <b>${rotDeg() % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}</b>` + (e.ap.kept ? ` · ${esc(T('audioWord'))} ${esc(e.ap.note)}` : ' · ' + esc(T('noAudioWord'))) + `<br>${esc(T('original'))}: ${esc(fmt(it.file.size))} → ` + (r > 0 ? T('reducedBy', { p: r }) : `<b>${esc(T('notReduced'))}</b>`);
-        if (e.bytes >= it.file.size * 0.85) { w.textContent = T('alreadyCompressed'); w.classList.add('bad'); }
+        const c = e.c;
+        P.s = fmt(e.bytes); P.d.push(`${esc(CODEC_NAME[c.codec])}, ${rotDeg() % 180 ? c.H + '×' + c.W : c.W + '×' + c.H}` + (e.ap.kept ? `, ${esc(T('audioWord'))} ${esc(e.ap.note)}` : ', ' + esc(T('noAudioWord'))));
+        if (goal === 'compress') { P.p = e.bytes / it.file.size; if (P.p >= 0.85) warn(T('alreadyCompressed'), true); }
       }
-      w.textContent = [w.textContent, subs, batch.trim()].filter(Boolean).join(' ');
-      return;
+      return subs();
     }
-    $('pSize').textContent = fmt(tb);
-    $('pDet').innerHTML = esc(T('sizeModeDetail')) + `<br>${esc(T('original'))}: ${esc(fmt(it.file.size))} → ` + T('reducedBy', { p: red });
+    P.l = T('willNotExceed'); P.s = fmt(tb); P.p = tb / it.file.size;
     const bps = tb * 8 * 0.9 / X.dur, px360 = 360 * 640 * Math.min(it.info.fps, 60);
-    if (bps / px360 < 0.035) { w.textContent = T('tooLowVideo'); w.classList.add('bad'); }
-    if (tb >= it.file.size * 0.95) { w.textContent = T('alreadySmall'); w.classList.add('bad'); }
-    w.textContent = [w.textContent, subs, batch.trim()].filter(Boolean).join(' ');
-    return;
+    if (P.p >= 0.95) warn(T('alreadySmall'), true); else if (bps / px360 < 0.035) warn(T('tooLowVideo'), true);
+    return subs();
   }
-  // GIF (de un GIF o de un video)
-  $('pSize').textContent = fmt(tb);
-  if (it.kind === 'gif') {
-    const cap = gifCap({ w: X.w, h: X.h });
-    $('pDet').innerHTML = `${esc(T('original'))}: <b>${X.w}×${X.h}</b>, ${esc(T('frames', { n: it.info.n }))}, ${esc(fmt(it.file.size))}<br>` + T('reducedBy', { p: red }) + (cap < 1 ? ' · ' + esc(T('atMost', { w: Math.round(X.w * cap), h: Math.round(X.h * cap) })) : '');
-    if (tb >= it.file.size * 0.95) { w.textContent = T('alreadySmall'); w.classList.add('bad'); }
-    if (job === 'gifbg') { w.textContent = [w.textContent, hasSel(it) ? T('selUsed') : '', T('gifBgSlow', { n: it.info.n })].filter(Boolean).join(' '); }
+  // con un peso máximo: imagen, o GIF (de un GIF o de un video)
+  P.l = T('willNotExceed'); P.s = fmt(job === 'img' ? Math.min(tb, it.file.size) : tb);
+  if (it.kind === 'video') {
+    P.d.push(esc(T('gifFromVideoPlan', { d: t(Math.min(X.dur / X.spd, GIF_MAX_SECS)) })));
+    if (X.dur / X.spd > GIF_MAX_SECS + 0.05) warn(T('gifCut', { s: GIF_MAX_SECS }));
   } else {
-    $('pDet').innerHTML = esc(T('gifFromVideoPlan', { d: t(Math.min(X.dur / X.spd, GIF_MAX_SECS)) }));
-    if (X.dur / X.spd > GIF_MAX_SECS + 0.05) { w.textContent = T('gifCut', { s: GIF_MAX_SECS }); w.classList.add('bad'); }
+    P.p = tb / it.file.size;
+    const cap = it.kind === 'gif' ? gifCap({ w: X.w, h: X.h }) : 1;
+    P.d.push(orig + ', ' + dim(X.w, X.h), cap < 1 ? esc(T('atMost', { w: Math.round(X.w * cap), h: Math.round(X.h * cap) })) : '');
+    if (P.p >= 0.95) { if (job === 'img') P.p = null; else warn(T('alreadySmall'), true); }   // una imagen igual baja de peso aunque ya esté por debajo del máximo
+    if (job === 'gifbg') { if (hasSel(it)) P.d.push(esc(T('selUsed'))); warn(T('gifBgSlow', { n: it.info.n })); }
   }
-  if (tb < 60 * KiB) { w.textContent = T('tooLowGif'); w.classList.add('bad'); }
-  if (batch) w.textContent = [w.textContent, batch.trim()].filter(Boolean).join(' ');
+  if (it.kind !== 'img' && tb < 60 * KiB) warn(T('tooLowGif'), true);
 }
 
 // ---------- comprimir ----------
@@ -1222,21 +1409,22 @@ function prog(it, p, el, spd) {
   $('fill').style.width = pct.toFixed(1) + '%';
   $('bar').setAttribute('aria-valuenow', Math.round(pct));
   $('sPct').textContent = Math.floor(pct) + ' %';
-  $('sEl').textContent = t(el);
-  $('sLeft').textContent = p > 0.02 && el > 3 ? t(el * (1 - p) / p) : T('calculatingShort');
-  $('sSpd').textContent = spd;
+  $('sEl').textContent = el >= 1 ? T('elapsed', { d: t(el) }) : '';
+  $('sLeft').textContent = p > 0.02 && el > 3 ? T('left', { d: t(el * (1 - p) / p) }) : T('calculatingShort');
+  $('sSpd').textContent = /\d/.test(spd) ? T(gifJob(it) ? 'attempt' : 'speed', { v: spd }) : '';
+  document.title = Math.floor(pct) + ' % · Kuma';
   const li = document.querySelector(`.qi[data-id="${it.id}"]`);
   if (li) { const bar = li.querySelector('.qbar i'); if (bar) bar.style.width = pct.toFixed(1) + '%'; const m = li.querySelector('.meta'); if (m) m.innerHTML = statusText(it); }
 }
 
+// un error con explicación propia (se muestra tal cual)
+const say = m => Object.assign(new Error(m), { own: true });
 async function run() {
+  if (busy) return;
   let todo = items.filter(readyX);
-  if (goal === 'sticker') {
-    if (!sel || busy || !(readyX(sel) || sel.st === 'done')) return;
-    if (sel.st === 'done') { if (sel.out && sel.out.url) URL.revokeObjectURL(sel.out.url); sel.out = null; sel.st = 'ready'; }
-    todo = [sel];
-  }
-  if (!todo.length || busy) return;
+  if (goal === 'sticker') todo = sel && (readyX(sel) || redoX(sel)) ? [sel] : [];   // de a un sticker: el de la casilla elegida
+  else if (!todo.length) todo = items.filter(redoX);
+  if (!todo.length) return;
   // varios archivos que dan un solo resultado: unir videos o juntar imágenes en un PDF
   const pdfMode = pdfOn();
   let mergeList = mergeOn() ? todo.filter(x => x.kind === 'video') : pdfMode ? todo.filter(x => x.kind === 'img') : [];
@@ -1256,24 +1444,24 @@ async function run() {
       sink.dir = await window.showDirectoryPicker({ id: 'compresor', mode: 'readwrite' });
     }
   } catch (e) { if (e && e.name === 'AbortError') return; sink = {}; }
+  for (const x of [...mergeList, ...todo]) if (!readyX(x)) { freeOut(x.out); x.out = null; x.err = ''; x.st = 'ready'; }   // se repite con las opciones de ahora
   busy = true; cancelled = false;
-  closeCompare();
-  $('ready').classList.add('hidden'); $('working').classList.remove('hidden'); $('runerr').classList.add('hidden'); $('summary').classList.add('hidden');
+  hideResult();
   $('cancel').disabled = false; $('cancel').textContent = T('cancel');
   try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {}
   const t0 = performance.now();
-  let okN = 0, inBytes = 0, outBytes = 0, errs = 0, lastOut = null;
+  let okN = 0, inBytes = 0, outBytes = 0, errs = 0, lastOut = null; const made = [];
   const autoSave = out => { if (out.url && !out.saved && !sink.dir && !sink.handle) { const a = document.createElement('a'); a.href = out.url; a.download = out.name; document.body.appendChild(a); a.click(); a.remove(); } };
   try {
     if (mergeList.length) {
       const it = mergeList[0], inSize = mergeList.reduce((a, x) => a + x.file.size, 0);
       mergeList.forEach(x => { x.st = 'work'; x.pct = 0; x.err = ''; });
-      $('fileN').textContent = T(pdfMode ? 'pdfFiles' : 'mergeFiles', { n: mergeList.length }); $('sSpdL').textContent = T('speed');
+      $('fileN').textContent = T(pdfMode ? 'pdfFiles' : 'mergeFiles', { n: mergeList.length });
       render(); prog(it, 0, 0, '—');
       try {
         const out = pdfMode ? await runPdf(mergeList, sink) : await runMerge(mergeList, sink);
         it.out = out; it.st = 'done'; mergeList.slice(1).forEach(x => { x.st = 'merged'; x.mergedName = out.name; });
-        okN++; inBytes += inSize; outBytes += out.size; lastOut = it; autoSave(out); addHist(out.name, pdfMode ? 'pdf' : 'merge', inSize, out.size);
+        made.push(it); okN++; inBytes += inSize; outBytes += out.size; lastOut = it; autoSave(out); addHist(out.name, pdfMode ? 'pdf' : 'merge', inSize, out.size);
       } catch (e) {
         if (cancelled) mergeList.forEach(x => { x.st = 'cancel'; });
         else { console.error(e); errs++; mergeList.forEach(x => { x.st = 'error'; x.err = T('failed', { m: (e && e.message) || e }); }); }
@@ -1287,17 +1475,17 @@ async function run() {
       it.st = 'work'; it.pct = 0; it.err = '';
       $('fileN').textContent = todo.length > 1 ? T('fileOf', { i: k + 1, n: todo.length, name: it.file.name }) : it.file.name;
       render(); prog(it, 0, 0, '—');
-      $('sSpdL').textContent = gifJob(it) ? T('attempt') : T('speed');
       try {
         const job = jobOf(it);
         const out = job === 'stk' ? await runSticker(it) : job === 'vup' ? await runVideoUp(it, sink) : job === 'gifup' ? await runGifUp(it, sink) : gifJob(it) ? await runGif(it, sink) : job === 'audio' || job === 'acomp' ? await runAudio(it, sink) : job === 'frames' ? await runFrames(it, sink) : ['bg', 'up', 'img', 'iconv', 'iedit'].includes(job) ? await runImg(it, sink) : job === 'vconv' ? await runConv(it, sink) : job === 'gconv' ? await runGifVideo(it, sink) : await runVideo(it, sink);
-        it.out = out; it.st = 'done'; okN++; inBytes += it.file.size; outBytes += out.size; lastOut = it;
+        if (job === 'stk' && !out.stk.ok) { freeOut(out); throw say(T('stkTooBig')); }
+        it.out = out; it.st = 'done'; made.push(it); okN++; inBytes += it.file.size; outBytes += out.size; lastOut = it;
         if (job !== 'stk') autoSave(out); addHist(it.file.name, job === 'compress' && goal === 'edit' ? 'edit' : job, it.file.size, out.size);
       } catch (e) {
         if (cancelled) { it.st = 'cancel'; break; }
         console.error(e); errs++;
         it.st = 'error';
-        it.err = e && /browser|navegador|audio|WebGPU|modelo|model|internet/i.test(e.message) ? e.message : T('failed', { m: (e && e.message) || e });
+        it.err = e && (e.own || /browser|navegador|audio|WebGPU|modelo|model|internet/i.test(e.message)) ? e.message : T('failed', { m: (e && e.message) || e });
       }
       render();
     }
@@ -1305,60 +1493,96 @@ async function run() {
     busy = false;
     items.forEach(x => { if (x.st === 'work') x.st = 'cancel'; });
     try { wake && await wake.release(); } catch (e) {} wake = null;
-    $('working').classList.add('hidden'); $('ready').classList.remove('hidden');
     render();
+    if (cancelled && sel && (!sel.est || sel.est.error)) refreshEstimate();   // al cancelar también se cortó el cálculo del peso
   }
   const secs = (performance.now() - t0) / 1000;
   if (okN) {
-    const where = sink.dir ? T('savedFolder', { f: sink.dir.name }) : sink.handle ? T('savedAs', { f: sink.handle.name }) : T('savedDownloads');
-    const allComp = items.filter(x => x.st === 'done').every(isComp);
-    $('sumTitle').textContent = okN > 1 ? T(allComp ? 'doneN' : 'doneNGen', { n: okN, a: fmt(inBytes), b: fmt(outBytes) }) : T(allComp ? 'done1' : 'done1Gen', { b: fmt(outBytes) });
-    $('sumText').textContent = `${where} ${T('tookTime', { d: t(secs) })}.` + (errs ? ' ' + T('someFailed', { n: errs }) : '') + (cancelled ? ' ' + T('stoppedRest') : '');
-    $('summary').classList.remove('hidden');
-    if (jobsN === 1 && lastOut && lastOut.out) {
-      if (lastOut.out.cmp) openCompare(lastOut);
-      else if (lastOut.out.gif || lastOut.out.img) showGifCompare(lastOut);
-    }
-    notifyDone(T('notifyTitle'), $('sumTitle').textContent, secs);
-    if (goal === 'sticker' && stkDone().length) {
+    if (goal === 'sticker') {
       // listo: se cierra este sticker y se vuelve a las casillas para hacer el siguiente
       const n = stkDone().length;
-      $('summary').classList.add('hidden'); closeCompare();
-      sel = null; selGen++; selView = null; $('selBody').classList.add('hidden');
-      render();
-      $('slotNote').textContent = T('stkSlotSaved', { n }) + ' ' + $('slotNote').textContent;
-      requestAnimationFrame(() => $('slotbox').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      choose(null); toast(T('stkSlotSaved', { n })); goTo(n < STK.min ? 'slotbox' : 'resSec', n < STK.min ? 'start' : 'nearest');
+      notifyDone(T('notifyTitle'), T('stkSlotSaved', { n }), secs);
+      return;
     }
+    sum = { made, tot: items.length, n: okN, comp: made.every(isComp), a: inBytes, b: outBytes, secs, errs, stopped: cancelled, one: jobsN === 1 ? lastOut : null,
+      where: sink.dir ? ['savedFolder', { f: sink.dir.name }] : sink.handle ? ['savedAs', { f: sink.handle.name }] : ['savedDownloads'] };
+    renderQueue();
+    if (sum.one) await openCompare(sum.one);
+    renderSum(); goTo('resSec');
+    notifyDone(T('notifyTitle'), $('sumTitle').textContent, secs);
   } else if (!cancelled && errs) {
-    $('runerr').textContent = jobsN === 1 ? (todo[0] || mergeList[0]).err : T('allFailed');
-    $('runerr').classList.remove('hidden');
+    $('runerr').textContent = jobsN === 1 ? (todo[0] || mergeList[0]).err : T('allFailed'); show('runerr', true);
     notifyDone(T('notifyFail'), $('runerr').textContent, secs);
   }
 }
 
-// ---------- comparar resultado ----------
-let cmp = null, cmpGen = 0;
+// ---------- 3 · resultado ----------
+const paintRes = () => { show('resSec', ['summary', 'compare', 'gifcmp', 'stkPack'].some(shown)); $('t3').textContent = T(goal === 'sticker' ? 's3stk' : 's3'); };
+let sum = null, sums = {};   // lo que se dijo al terminar: {made, tot, n, comp, a, b, where, secs, errs, stopped, one}, y lo de los otros modos
+function hideResult() { sum = null; show('summary', false); show('runerr', false); closeCompare(); }
+function renderSum() {
+  show('summary', !!sum);
+  if (!sum) return paintRes();
+  const { n, comp, a, b, one } = sum, p = Math.round((1 - b / a) * 100), less = comp && p > 0;
+  $('sumTitle').textContent = T('done' + (n > 1 ? 'N' : '') + (less ? 'Less' : 'Ok'), { n, p });
+  $('sumText').textContent = [less ? '' : comp ? T('notSmaller') + '.' : T(n > 1 ? 'weighsN' : 'weighs', { b: fmt(b) }), T(...sum.where), sum.secs >= 5 ? T('tookTime', { d: t(sum.secs) }) + '.' : '', sum.errs ? T('someFailed', { n: sum.errs }) : '', sum.stopped ? T('stoppedRest') : ''].filter(Boolean).join(' ');
+  show('sumBars', comp);
+  if (comp) { $('sumA').textContent = fmt(a); $('sumB').textContent = fmt(b); $('sumFill').style.width = Math.max(2, Math.min(100, b / a * 100)) + '%'; }
+  const o = one && one.out, get = o && o.url && !o.saved;
+  setHTML($('sumBtns'), (get ? `<a class="go" href="${esc(o.url)}" download="${esc(o.name)}">${T('download')}</a>` : '') + (o && o.share ? `<button class="ghost" data-sum="share">${T('share')}</button>` : '') + `<button class="${get ? 'ghost' : 'go'}" data-sum="new">${T('another')}</button>`);
+  paintRes();
+}
+$('sumBtns').addEventListener('click', e => {
+  const b = e.target.closest('[data-sum]'); if (!b || !sum) return;
+  if (b.dataset.sum === 'share') return shareOut(sum.one);
+  clearItems(); scrollTo(0, 0); $('main').focus({ preventScroll: true });
+});
+
+// ----- antes y después: en video e imágenes, una línea que se arrastra; en GIFs y recortes de fondo, uno al lado del otro -----
+let cmp = null, cmpGen = 0, cmpIt = null;
 function closeCompare() {
-  $('compare').classList.add('hidden'); $('compare').dataset.id = '';
+  cmpGen++; cmpIt = null;
+  show('compare', false); $('compare').dataset.id = '';
   const v = $('cmpVideo'); v.pause(); v.removeAttribute('src'); v.load();
   if (cmp) { try { cmp.inA.dispose(); cmp.inB.dispose(); } catch (e) {} cmp = null; }
-  $('gifcmp').classList.add('hidden');
+  show('gifcmp', false); paintRes();
 }
-$('cmpClose').addEventListener('click', closeCompare);
-function showGifCompare(it) {
-  $('gifcmp').classList.remove('hidden');
-  $('gifcmp').classList.toggle('checker', !!it.out.img || jobOf(it) === 'gifbg');
-  $('imgA').src = it.view || it.thumb; $('capA').textContent = `${T('original')} · ${fmt(it.file.size)}`;
+function sideBySide(it) {
+  cmpIt = it; show('gifcmp', true); paintRes();
+  $('gifcmp').classList.toggle('checker', ['bg', 'gifbg'].includes(jobOf(it)) || !!it.info.alpha);
+  const solo = it.kind === 'video';   // una foto o un GIF sacado de un video no se compara con nada
+  show('figA', !solo); $('gifcmp').classList.toggle('solo', solo);
+  if (!solo) { $('imgA').src = it.view || it.thumb; $('capA').textContent = `${T('original')} · ${fmt(it.file.size)}`; }
   $('imgB').src = it.out.url; $('capB').textContent = `${resLbl(it)} · ${fmt(it.out.size)}`;
 }
-async function openCompare(it) {
-  if (it.out && (it.out.gif || it.out.img)) { closeCompare(); showGifCompare(it); $('gifcmp').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+function openCompare(it) {
   closeCompare();
-  const box = $('compare'); box.classList.remove('hidden'); box.dataset.id = it.id;
-  $('cmpTitle').textContent = T('cmpTitle', { n: it.out.name });
-  $('cmpWrap').querySelector('.tag.r').textContent = resLbl(it);
-  const v = $('cmpVideo'); v.classList.remove('hidden'); $('cmpNoPlay').classList.add('hidden');
-  v.onerror = () => { v.classList.add('hidden'); $('cmpNoPlay').classList.remove('hidden'); };
+  if (!it.out) return;
+  if (it.kind === 'img' && it.out.img && it.info.bmp && ['up', 'img', 'iconv'].includes(jobOf(it))) return slideImg(it).catch(e => { console.warn(e); show('compare', false); sideBySide(it); });
+  if (it.out.gif || it.out.img) return sideBySide(it);
+  if (it.out.cmp) return slideVideo(it);
+}
+function cmpHead(it, video) {
+  cmpIt = it; $('compare').dataset.id = it.id;
+  $('cmpTitle').textContent = T('cmpTitle'); $('cmpWrap').querySelector('.tag.r').textContent = resLbl(it);
+  $('cmpWrap').classList.remove('zoom'); $('cmpZoom').setAttribute('aria-pressed', 'false'); setSplit(50);
+  for (const id of ['cmpT', 'cmpTime', 'cmpVideo']) show(id, video);
+  show('cmpNoPlay', false); show('compare', true); paintRes();
+}
+async function slideImg(it) {
+  const g = ++cmpGen, X = ctxOf(it), b = await createImageBitmap(it.out.file), k = Math.min(1, 2400 / Math.max(b.width, b.height)), W = Math.round(b.width * k), H = Math.round(b.height * k);
+  if (g !== cmpGen) return b.close();
+  for (const [id, draw] of [['cA', x => x.drawImage(it.info.bmp, X.crop ? X.crop.x : 0, X.crop ? X.crop.y : 0, X.w, X.h, 0, 0, W, H)], ['cB', x => x.drawImage(b, 0, 0, W, H)]]) {
+    const c = $(id); c.width = W; c.height = H;
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.fillStyle = '#d5f4e7'; x.fillRect(0, 0, W, H); draw(x);
+  }
+  b.close(); cmpHead(it, false);
+}
+async function slideVideo(it) {
+  cmpHead(it, true);
+  const v = $('cmpVideo');
+  v.onerror = () => { show('cmpVideo', false); show('cmpNoPlay', true); };
   v.src = it.out.url;
   const X = ctxOf(it);
   try {
@@ -1369,7 +1593,6 @@ async function openCompare(it) {
     const r = $('cmpTime'); r.max = Math.max(0.1, cmp.dur - 0.1); r.step = Math.max(0.04, cmp.dur / 1000); r.value = Math.min(cmp.dur * 0.3, cmp.dur - 0.1);
     await drawCompare();
   } catch (e) { console.warn(e); }
-  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 async function drawCompare() {
   if (!cmp) return;
@@ -1384,61 +1607,77 @@ $('cmpTime').addEventListener('input', () => { clearTimeout(cmpTimer); cmpTimer 
 const setSplit = p => { p = Math.max(0, Math.min(100, p)); $('cmpWrap').style.setProperty('--split', p + '%'); $('cmpSplit').value = p; };
 $('cmpSplit').addEventListener('input', e => setSplit(+e.target.value));
 let dragging = false;
-const splitFromEvent = e => { const r = $('cmpWrap').getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width * 100); };
+const splitFromEvent = e => { const w = $('cmpWrap'), r = $('cB').getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width * 100); };
 $('cmpWrap').addEventListener('pointerdown', e => { dragging = true; $('cmpWrap').setPointerCapture(e.pointerId); splitFromEvent(e); });
 $('cmpWrap').addEventListener('pointermove', e => { if (dragging) splitFromEvent(e); });
-$('cmpWrap').addEventListener('pointerup', () => { dragging = false; });
+for (const ev of ['pointerup', 'pointercancel']) $('cmpWrap').addEventListener(ev, () => { dragging = false; });
 $('cmpZoom').addEventListener('click', () => { const z = $('cmpWrap').classList.toggle('zoom'); $('cmpZoom').setAttribute('aria-pressed', z); });
 
 // ---------- idioma ----------
-document.addEventListener('langchange', () => { render(); renderHist(); if (cmp) $('cmpTitle').textContent = T('cmpTitle', { n: cmp.it.out.name }); });
+document.addEventListener('langchange', () => { render(); renderHist(); renderSum(); if (cmpIt && shown('compare')) { $('cmpTitle').textContent = T('cmpTitle'); $('cmpWrap').querySelector('.tag.r').textContent = resLbl(cmpIt); } });
 
-// ---------- recortar zona ----------
+// ---------- vista previa y recortar zona ----------
 const ASPECTS = [['free', 0], ['16:9', 16 / 9], ['9:16', 9 / 16], ['1:1', 1], ['4:3', 4 / 3], ['4:5', 0.8]];
 let cropAsp = 0, cropGen = 0, cropDrag = null, cropTimer = null;
-const cropOK = it => !!it && !it.restored && !!it.info && it.st !== 'error' && it.st !== 'read' && cropOn(it);
-const cropOpen = () => !$('cropBody').classList.contains('hidden');
+const cropOK = it => !!it && !it.restored && !!it.info && cropOn(it) && !(it.kind === 'video' && mergeOn());
+const cropOpen = () => shown('cropBody');
 function renderCrop() {
-  const it = sel, show = cropOK(it) && !(it.kind === 'video' && mergeOn());
-  $('cropbox').classList.toggle('hidden', !show);
-  if (!show) return;
+  const it = sel, on = cropOK(it);
+  show('cropbox', on);
+  if (!on) return;
   const open = cropOpen();
   $('cropToggle').textContent = open ? T('cropDone') : it.crop ? T('cropEdit') : T('cropOpen');
   $('cropToggle').setAttribute('aria-expanded', open);
   $('cropToggle').disabled = busy;
-  $('cropSum').textContent = it.crop ? T('cropIs', { w: it.crop.w, h: it.crop.h }) : T('cropNone');
-  setHTML($('cropAsp'), ASPECTS.map(([k, v]) => `<button class="chip" data-r="${v}" aria-pressed="${cropAsp === v}">${k === 'free' ? esc(T('cropFree')) : k}</button>`).join(''));
-  $('cropAuto').classList.toggle('hidden', it.kind === 'img');
+  $('cropSum').textContent = it.crop ? `${Math.round(it.crop.w)}×${Math.round(it.crop.h)}` : '';
+  setHTML($('cropAsp'), ASPECTS.map(([k, v]) => `<button class="chip" data-r="${v}">${k === 'free' ? esc(T('cropFree')) : k}</button>`).join(''));
+  for (const b of $('cropAsp').children) b.setAttribute('aria-pressed', +b.dataset.r === cropAsp);
+  show('cropAuto', it.kind !== 'img'); show('cropReset', !!it.crop);
+}
+// La imagen se ve siempre; un video, solo cuando no se están viendo ya sus cuadros de inicio y fin (o al recortar)
+const stageOK = it => !!it && !!it.info && !!jobOf(it) && it.kind !== 'audio' && !(shown('selbox') && selOpen()) && !(it.kind === 'video' && (mergeOn() || (shown('trimbox') && shown('trimBody') && !(cropOK(it) && cropOpen()))));
+function renderStage() {
+  const it = sel, on = stageOK(it), crop = on && cropOK(it) && cropOpen(), src = !on ? '' : stagePic(it);
+  show('stage', on);
+  if (!on) return;
+  $('cropStage').style.setProperty('--ar', isStk(it) && src ? 1 : (it.info.w / it.info.h).toFixed(4));
+  $('cropStage').classList.toggle('on', crop);
+  show('prevImg', !!src); show('cropCv', !src); show('cropRect', crop || (!!it.crop && cropOK(it) && !isStk(it)));
+  if (src && $('prevImg').getAttribute('src') !== src) $('prevImg').src = src;
   placeCropRect();
 }
+// un GIF se ve en movimiento, y un sticker terminado se ve como quedó
+const stagePic = it => isStk(it) && !(cropOK(it) && cropOpen()) ? it.out.url : it.kind === 'gif' ? it.thumb : '';
 function placeCropRect() {
   const it = sel; if (!it || !it.info) return;
-  const W = it.info.w, H = it.info.h, r = it.crop || { x: 0, y: 0, w: W, h: H }, st = $('cropRect').style;
+  const W = it.info.w, H = it.info.h, r = (cropOK(it) && it.crop) || { x: 0, y: 0, w: W, h: H }, st = $('cropRect').style, box = $('cropStage').style;
   st.left = r.x / W * 100 + '%'; st.top = r.y / H * 100 + '%'; st.width = r.w / W * 100 + '%'; st.height = r.h / H * 100 + '%';
+  box.setProperty('--x0', st.left); box.setProperty('--y0', st.top); box.setProperty('--x1', (r.x + r.w) / W * 100 + '%'); box.setProperty('--y1', (r.y + r.h) / H * 100 + '%');
 }
-async function drawCropFrame() {
+let stageSig = '';
+async function drawStage() {
   const it = sel;
-  if (!cropOK(it) || !cropOpen()) return;
-  const g = ++cropGen, c = $('cropCv'), W = it.info.w, H = it.info.h, k = Math.min(1, 960 / W);
-  let img = null, close = null;
+  if (!stageOK(it) || stagePic(it)) { stageSig = ''; return; }
+  const at = it.kind === 'video' ? Math.min(it.trim.a + (it.trim.a ? 0.05 : it.info.dur * 0.1), Math.max(0, it.info.dur - 0.05)) : 0, sig = it.id + '|' + at;
+  if (sig === stageSig) return;
+  const g = ++cropGen, c = $('cropCv'), W = it.info.w, H = it.info.h, k = Math.min(1, 1100 / Math.max(W, H));
+  let img = null;
   try {
     if (it.kind === 'img') img = it.info.bmp;
-    else if (it.kind === 'gif') { const { image } = await it.info.dec.decode({ frameIndex: 0 }); img = image; close = () => image.close(); }
     else {
       const input = mkInput(it.file);
       try {
-        const v = await input.getPrimaryVideoTrack();
-        const fr = await new M.CanvasSink(v, { width: Math.round(W * k), poolSize: 1 }).getCanvas(Math.min(it.trim.a + 0.05, it.info.dur - 0.05));
-        if (fr) { const cc = document.createElement('canvas'); cc.width = fr.canvas.width; cc.height = fr.canvas.height; cc.getContext('2d').drawImage(fr.canvas, 0, 0); img = cc; }
+        const fr = await new M.CanvasSink(await input.getPrimaryVideoTrack(), { width: Math.max(2, Math.round(W * k)), poolSize: 1 }).getCanvas(at);
+        if (fr) { img = document.createElement('canvas'); img.width = fr.canvas.width; img.height = fr.canvas.height; img.getContext('2d').drawImage(fr.canvas, 0, 0); }
       } finally { try { input.dispose(); } catch (e) {} }
     }
     if (g !== cropGen || !img || sel !== it) return;
-    c.width = Math.round(W * k); c.height = Math.round(H * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  } catch (e) { console.warn(e); } finally { close && close(); }
-  placeCropRect();
+    c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+    stageSig = sig;
+  } catch (e) { console.warn(e); }
 }
-$('cropToggle').addEventListener('click', () => { $('cropBody').classList.toggle('hidden'); renderCrop(); drawCropFrame(); });
+$('cropToggle').addEventListener('click', () => { show('cropBody', !cropOpen()); renderCrop(); renderStage(); drawStage(); if (cropOpen()) goTo('stage', 'nearest'); });
 $('cropReset').addEventListener('click', () => { if (!sel || busy) return; sel.crop = null; cropAsp = 0; commitCrop(); });
 $('cropAsp').addEventListener('click', e => {
   const b = e.target.closest('.chip'), it = sel; if (!b || !it || !it.info || busy) return;
@@ -1454,12 +1693,12 @@ $('cropAsp').addEventListener('click', e => {
 $('cropAuto').addEventListener('click', async () => {
   const it = sel; if (!it || !it.info || busy) return;
   $('cropAuto').disabled = true;
-  try { const r = await detectBorders(it); if (r) { it.crop = r; cropAsp = 0; commitCrop(); } else $('cropSum').textContent = T('cropNoBorders'); }
+  try { const r = await detectBorders(it); if (r) { it.crop = r; cropAsp = 0; commitCrop(); } else toast(T('cropNoBorders')); }
   catch (e) { console.warn(e); } finally { $('cropAuto').disabled = false; }
 });
-const cropPt = e => { const b = $('cropCv').getBoundingClientRect(), it = sel; return { x: Math.max(0, Math.min(it.info.w, (e.clientX - b.left) / b.width * it.info.w)), y: Math.max(0, Math.min(it.info.h, (e.clientY - b.top) / b.height * it.info.h)) }; };
+const cropPt = e => { const b = $('cropStage').getBoundingClientRect(), it = sel; return { x: Math.max(0, Math.min(it.info.w, (e.clientX - b.left) / b.width * it.info.w)), y: Math.max(0, Math.min(it.info.h, (e.clientY - b.top) / b.height * it.info.h)) }; };
 $('cropStage').addEventListener('pointerdown', e => {
-  const it = sel; if (!it || !it.info || busy) return;
+  const it = sel; if (!it || !it.info || busy || !cropOK(it) || !cropOpen()) return;
   const p = cropPt(e), r = it.crop || { x: 0, y: 0, w: it.info.w, h: it.info.h };
   const mode = e.target.dataset.h || (e.target === $('cropRect') && it.crop ? 'move' : 'new');
   cropDrag = { mode, p0: p, r0: mode === 'new' ? { x: p.x, y: p.y, w: 0, h: 0 } : { ...r }, old: it.crop };
@@ -1843,8 +2082,8 @@ async function runFrames(it, sink) {
       const cols = 4, rows = 4, n = cols * rows, tw = 480, th = Math.max(2, Math.round(tw * X.h / X.w)), pad = 8, head = 64;
       const sheet = new OffscreenCanvas(cols * tw + (cols + 1) * pad, head + rows * (th + pad) + pad), cx = sheet.getContext('2d');
       cx.fillStyle = '#111'; cx.fillRect(0, 0, sheet.width, sheet.height);
-      cx.fillStyle = '#fff'; cx.font = '600 22px Inter, sans-serif'; cx.fillText(it.file.name.slice(0, 100), pad * 2, 30);
-      cx.fillStyle = '#bbb'; cx.font = '16px Inter, sans-serif'; cx.fillText(`${t(X.dur)} · ${X.w}×${X.h} · ${fmt(it.file.size)}`, pad * 2, 54);
+      cx.fillStyle = '#fff'; cx.font = '800 22px Nunito, sans-serif'; cx.fillText(it.file.name.slice(0, 100), pad * 2, 30);
+      cx.fillStyle = '#bbb'; cx.font = '16px Nunito, sans-serif'; cx.fillText(`${t(X.dur)} · ${X.w}×${X.h} · ${fmt(it.file.size)}`, pad * 2, 54);
       const times = Array.from({ length: n }, (_, i) => X.a + (i + 0.5) * X.dur / n);
       const sk = new M.CanvasSink(v, { width: tw, height: th, fit: 'fill', crop, poolSize: 2 });
       let i = 0;
@@ -1852,7 +2091,7 @@ async function runFrames(it, sink) {
         if (cancelled) throw new Error('cancelado');
         const x = pad + (i % cols) * (tw + pad), y = head + Math.floor(i / cols) * (th + pad);
         if (fr) cx.drawImage(fr.canvas, x, y, tw, th);
-        const lbl = t(times[i]); cx.font = '600 15px Inter, sans-serif'; const lw = cx.measureText(lbl).width + 12;
+        const lbl = t(times[i]); cx.font = '800 15px Nunito, sans-serif'; const lw = cx.measureText(lbl).width + 12;
         cx.fillStyle = 'rgba(0,0,0,.7)'; cx.fillRect(x + tw - lw - 6, y + th - 28, lw, 22); cx.fillStyle = '#fff'; cx.fillText(lbl, x + tw - lw, y + th - 12);
         prog(it, ++i / n, el(), '—');
       }
@@ -2064,22 +2303,24 @@ async function gifSrcMasked(base, onProg, model = bgM(), fill = fillColor()) {
   return { ...base, w: W, h: H, alpha: !fill, draw: async (i, cx2, w2, h2) => { cx2.clearRect(0, 0, w2, h2); cx2.drawImage(frames[i], 0, 0, w2, h2); }, close: () => { frames.forEach(f => f.close()); base.close && base.close(); } };
 }
 let aiGen = 0, aiTier = null;
+// avisa solo lo que importa antes de empezar: cuánto hay que descargar la primera vez y si este equipo va a tardar
 async function aiNote(job) {
-  const el = $('aiNote'), useSel = SEL_JOBS.includes(job) && hasSel(sel), on = ['bg', 'gifbg', 'up', 'vup', 'gifup'].includes(job) || (job === 'stk' && $('stkBg').value !== 'no') || useSel || (SEL_JOBS.includes(job) && handMode(sel));
-  el.classList.toggle('hidden', !on); $('aiModeBox').classList.toggle('hidden', !on);
-  if (!on) return;
-  const g = ++aiGen, model = ['up', 'vup', 'gifup'].includes(job) ? 'up' : useSel || (sel && handMode(sel)) ? 'samEnc' : job === 'stk' ? $('stkBg').value : bgM();
+  const el = $('aiNote'), useSel = SEL_JOBS.includes(job) && !!sel && handMode(sel), g = ++aiGen;
+  if (!(['bg', 'gifbg', 'up', 'vup', 'gifup'].includes(job) || (job === 'stk' && $('stkBg').value !== 'no'))) return show('aiNote', false);
+  const model = ['up', 'vup', 'gifup'].includes(job) ? 'up' : useSel ? 'samEnc' : job === 'stk' ? $('stkBg').value : bgM();
   let cached = false, tr = null;
   try { const ai = await loadAI(); cached = await ai.isModelCached(model); tr = await ai.tier(); } catch (e) {}
   if (g !== aiGen) return;
   const changed = !!tr && (!aiTier || aiTier.fast !== tr.fast); aiTier = tr;
-  if (tr) $('aiMode').value = tr.mode;
-  el.textContent = [cached ? T('aiNoteReady') : T('aiNoteDl', { s: model === 'up' ? '5 MB' : useSel ? '45 MB' : '84 MB' }), !tr ? '' : tr.gpu ? (tr.mobile ? T('aiNoteFastPhone') : '') : T('aiNoteSlow')].filter(Boolean).join(' ');
+  if (tr && $('aiMode').value !== tr.mode) { $('aiMode').value = tr.mode; paintSegs(); }
+  el.textContent = [cached ? '' : T('aiNoteDl', { s: model === 'up' ? '5 MB' : useSel ? '45 MB' : '84 MB' }), tr && !tr.gpu ? T('aiNoteSlow') : ''].filter(Boolean).join(' ');
+  show('aiNote', !!el.textContent);
   if (changed) plan();
 }
 $('aiMode').addEventListener('change', async () => {
-  const ai = await loadAI(); ai.setMode($('aiMode').value);
-  if (ai.resetTier()) { aiTier = null; render(); } else $('aiNote').textContent = T('aiModeReload');
+  const ai = await loadAI(); ai.setMode($('aiMode').value); paintSegs();
+  const now = ai.resetTier(); show('aiModeNote', !now); $('aiModeNote').textContent = T('aiModeReload');
+  if (now) { aiTier = null; render(); }
 });
 
 // ---------- elegir a mano qué se queda (Segment Anything) ----------
@@ -2089,7 +2330,7 @@ const SEL_JOBS = ['bg', 'gifbg', 'stk'];
 let selTool = 1, selView = null, selGen = 0, selBusy = false;
 // "A mano" es una forma más de quitar el fondo (junto a las automáticas)
 const handMode = it => { const j = jobOf(it); return j === 'stk' ? $('stkBg').value === 'hand' : (j === 'bg' || j === 'gifbg') && $('bgModel').value === 'hand'; };
-const selOn = it => !!it && !it.restored && SEL_JOBS.includes(jobOf(it)) && handMode(it) && it.st !== 'read' && it.st !== 'error' && !!it.info && !mergeOn();
+const selOn = it => !!it && !it.restored && SEL_JOBS.includes(jobOf(it)) && handMode(it) && !!it.info && !mergeOn();
 const hasMarks = it => !!it && !!it.sel && Object.values(it.sel.marks).some(a => a.length);
 const hasSel = it => hasMarks(it) && handMode(it);
 const bgM = () => $('bgModel').value === 'hand' ? 'bg' : $('bgModel').value;
@@ -2117,22 +2358,27 @@ function selTf(it, crop, w, h) {
   return f;
 }
 // Puntos dentro de la máscara del cuadro anterior: así el modelo sigue al personaje en el cuadro siguiente
-function selFollowPts(alpha, w, h) {
+function selFollowPts(alpha, w, h, inv) {
   const st = Math.max(4, Math.round(Math.max(w, h) / 10)), d = Math.max(2, st >> 1), pts = [];
-  const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h ? alpha[y * w + x] : 0;
+  const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h ? (inv ? 255 - alpha[y * w + x] : alpha[y * w + x]) : 0;
   for (let y = st >> 1; y < h; y += st) for (let x = st >> 1; x < w; x += st) if (at(x, y) > 220 && at(x - d, y) > 200 && at(x + d, y) > 200 && at(x, y - d) > 200 && at(x, y + d) > 200) pts.push({ x, y, l: 1 });
   if (pts.length > 10) { const k = pts.length / 10; return Array.from({ length: 10 }, (_, i) => pts[Math.floor(i * k)]); }
-  if (!pts.length) { let sx = 0, sy = 0, n = 0; for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (alpha[y * w + x] > 128) { sx += x; sy += y; n++; } if (n) pts.push({ x: sx / n, y: sy / n, l: 1 }); }
+  if (!pts.length) { let sx = 0, sy = 0, n = 0; for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (at(x, y) > 128) { sx += x; sy += y; n++; } if (n) pts.push({ x: sx / n, y: sy / n, l: 1 }); }
   return pts;
 }
-// Calcula la máscara (alfa 0–255, w×h) con las marcas de un cuadro; extra: puntos para seguir al personaje
-async function selCompute(ai, E, src, w, h, acts, tf, prev, extra) {
+// Calcula la máscara (alfa 0–255, w×h) con las marcas de un cuadro. st y extra: lo que salió en el cuadro anterior y
+// puntos dentro de esa pieza, para seguirla. Lo normal es buscar la pieza verde y que se vaya lo demás; con solo marcas
+// rojas, o si lo verde no forma una pieza clara (un cielo, una pared), se busca la pieza roja y se queda lo demás (inv).
+async function selCompute(ai, E, src, w, h, acts, tf, st, extra) {
   let pts = [];
   for (const a of acts) { const P = a.pts.map(tf), step = Math.max(1, Math.floor(P.length / 6)); for (let i = 0; i < P.length; i += step) pts.push({ x: P[i][0], y: P[i][1], l: a.l }); }
   if (extra) pts = pts.concat(extra);
   if (pts.length > 48) { const k = pts.length / 48; pts = Array.from({ length: 48 }, (_, i) => pts[Math.floor(i * k)]); }
   if (!pts.length) return null;
-  const r = await ai.samMask(E, pts, prev);
+  const green = pts.some(p => p.l), flip = () => pts.map(p => ({ ...p, l: p.l ? 0 : 1 }));
+  let inv = st ? !!st.inv : !green, r = await ai.samMask(E, !st && inv ? flip() : pts, st && st.low);
+  if (!st && green && r.firm < 0.8 && pts.some(p => !p.l)) { const q = await ai.samMask(E, flip()); if (q.firm > r.firm + 0.1) { r = q; inv = true; } }
+  if (inv) for (let i = 0; i < r.prob.length; i++) r.prob[i] = 1 - r.prob[i];
   const alpha = ai.refineMask(src, w, h, r.prob);
   // lo pintado manda: el pincel rojo borra; el centro del trazo verde siempre se queda
   const strokes = acts.filter(a => a.stroke);
@@ -2146,9 +2392,11 @@ async function selCompute(ai, E, src, w, h, acts, tf, prev, extra) {
     const d = cx.getImageData(0, 0, w, h).data;
     for (let i = 0, p = 0; i < alpha.length; i++, p += 4) if (d[p + 3] > 100) { if (d[p] > 127) alpha[i] = 0; else if (d[p + 1] > 127) alpha[i] = 255; }
   }
-  return { alpha, low: r.low };
+  return { alpha, low: r.low, inv };
 }
-const selNeg = (it, key, tf) => { const a = it.sel && it.sel.marks[key]; return a ? a.filter(x => !x.l && !x.stroke).map(x => { const p = tf(x.pts[0]); return { x: p[0], y: p[1], l: 0 }; }) : []; };
+// sigue la pieza de st en un cuadro sin marcas; los toques contrarios del cuadro marcado más cercano también cuentan
+const selFollow = (ai, E, src, w, h, it, key, tf, st) => selCompute(ai, E, src, w, h, [], tf, st, selFollowPts(st.alpha, w, h, st.inv).concat(selNeg(it, key, tf, !!st.inv)));
+const selNeg = (it, key, tf, inv) => { const a = it.sel && it.sel.marks[key]; return a ? a.filter(x => !!x.l === inv && !x.stroke).map(x => { const p = tf(x.pts[0]); return { x: p[0], y: p[1], l: 0 }; }) : []; };
 // Imagen fija: alfa del tamaño w×h
 async function selAlphaStill(it, src, w, h, onP) {
   const ai = await loadAI();
@@ -2186,7 +2434,7 @@ async function gifSrcSelected(base, it, onProg, fill, keyOf) {
     await base.draw(i, cx, W, H);
     const E = await ai.samEmbed(c, W, H), kk = keyOf(i);
     let r = kk !== null ? await selCompute(ai, E, c, W, H, it.sel.marks[kk], tf) : null;
-    if (!r && st) r = await selCompute(ai, E, c, W, H, [], tf, st.low, selFollowPts(st.alpha, W, H).concat(selNeg(it, nearKey(i), tf)));
+    if (!r && st) r = await selFollow(ai, E, c, W, H, it, nearKey(i), tf, st);
     if (!r && st) r = st;
     if (!r) r = { alpha: new Uint8ClampedArray(W * H).fill(255), low: null };
     frames[i] = await createImageBitmap(ai.applyMask(c, W, H, r.alpha, fill));
@@ -2210,12 +2458,13 @@ function selKeyRange(it) {
   return { min: 0, max: 0, step: 1 };
 }
 function renderSel() {
-  const it = sel, show = selOn(it);
-  $('selbox').classList.toggle('hidden', !show);
-  if (!show) return;
+  const it = sel, on = selOn(it);
+  show('selbox', on);
+  if (!on) return;
   const keys = selKeys(it), multi = selMulti(it);
-  $('selSum').textContent = !keys.length ? T('selSumOff') : multi ? T('selSumMulti', { n: keys.length }) : T('selSumOn');
-  $('selToggle').textContent = selOpen() ? T('cropDone') : T(keys.length ? 'selEdit' : 'selOpen');
+  $('selSum').textContent = !keys.length ? '' : !multi ? T('selSumOn') : keys.length === 1 ? T('selSumMulti1') : T('selSumMulti', { n: keys.length });
+  $('selToggle').textContent = T(keys.length ? 'selEdit' : 'selOpen');
+  $('selStage').style.setProperty('--ar', (it.info.w / it.info.h).toFixed(4));
   $('selToggle').setAttribute('aria-expanded', selOpen());
   $('selToggle').classList.toggle('hidden', selOpen());
   pressGroup('selTools', 'tool', String(selTool));
@@ -2266,7 +2515,7 @@ async function selUpdate(g) {
       const ncv = await selFrame(it, near), nE = await ai.samEmbed(ncv, v.W, v.H);
       v.near = { key: near, r: await selCompute(ai, nE, ncv, v.W, v.H, it.sel.marks[near], tf) };
     }
-    if (v.near.r) r = await selCompute(ai, v.E, v.cv, v.W, v.H, [], tf, v.near.r.low, selFollowPts(v.near.r.alpha, v.W, v.H).concat(selNeg(it, near, tf)));
+    if (v.near.r) r = await selFollow(ai, v.E, v.cv, v.W, v.H, it, near, tf, v.near.r);
   }
   if (g !== undefined && g !== selGen) return;
   v.alpha = r ? r.alpha : null;
@@ -2329,7 +2578,8 @@ async function selAfterChange() {
   render();
 }
 $('selTools').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { selTool = +b.dataset.tool; renderSel(); } });
-$('selToggle').addEventListener('click', () => { $('selBody').classList.toggle('hidden'); if (!selOpen()) { selGen++; selView = null; selBusy = false; } renderSel(); });
+const selClose = () => { show('selBody', false); selGen++; selView = null; selBusy = false; render(); drawStage(); };
+$('selToggle').addEventListener('click', () => { show('selBody', true); render(); goTo('selbox', 'nearest'); });
 $('selT').addEventListener('input', e => { if (!sel) return; sel.selKey = +e.target.value; clearTimeout(selT_t); renderSel_lbl(); selT_t = setTimeout(() => renderSel(), 250); });
 let selT_t = null;
 const renderSel_lbl = () => { const it = sel; if (it) $('selTLbl').textContent = it.kind === 'gif' ? T('selFrameN', { i: it.selKey + 1, n: it.info.n }) : tPrec(it.selKey / 1000); };
@@ -2342,9 +2592,9 @@ $('selUndo').addEventListener('click', () => {
 $('selClear').addEventListener('click', () => {
   const it = sel; if (!it) return;
   it.sel = null; if (selView) { selView.alpha = null; selView.near = null; selDraw(); }
-  $('selBody').classList.add('hidden'); selGen++; selView = null; selBusy = false; render();
+  selClose();
 });
-$('selDone').addEventListener('click', () => { $('selBody').classList.add('hidden'); selGen++; selView = null; selBusy = false; render(); requestAnimationFrame(() => $('selbox').scrollIntoView({ behavior: 'smooth', block: 'nearest' })); });
+$('selDone').addEventListener('click', () => { selClose(); goTo('selbox', 'nearest'); });
 const keyOfGif = it => { const f = i => it.sel.marks[i] && it.sel.marks[i].length ? i : null; f.t = i => i; return f; };
 const keyOfVideo = (it, a, fps) => { const keys = selKeys(it), f = i => { const t = (a + i / fps) * 1000, k = keys.find(x => Math.abs(x - t) <= 500 / fps); return k === undefined ? null : k; }; f.t = i => (a + i / fps) * 1000; return f; };
 
@@ -2566,7 +2816,7 @@ async function stkShareFiles() {
 const IDB = { db: null, open() { return this.db || (this.db = new Promise((res, rej) => { const r = indexedDB.open('compresor', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); },
   async get(k) { const db = await this.open(); return new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); },
   async set(k, v) { const db = await this.open(); return new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } };
-let stkSig = '', stkStash = [], stkLoaded = false;
+let stkSig = '', stkStash = [], stkLoaded = false, stkReady = false;
 // un sticker ya hecho (guardado o de un .wastickers) como casilla del paquete
 function stkItem(webp, tray, anim, name) {
   const file = new File([webp], name || 'sticker.webp', { type: 'image/webp' }), url = URL.createObjectURL(file);
@@ -2575,6 +2825,7 @@ function stkItem(webp, tray, anim, name) {
 }
 async function stillOf(x) { const s = x.out.stk; if (!s.anim && !s.still) s.still = new Uint8Array(await x.out.file.arrayBuffer()); return s; }
 async function stkPersist() {
+  if (!stkReady) return;   // hasta recuperar lo guardado no se escribe nada: se perdería
   const list = stkDone(), sig = list.map(x => x.id).join(',') + '|' + stkTray;
   if (sig === stkSig) return; stkSig = sig;
   try { await IDB.set('pack', list.map(x => ({ webp: x.out.file, tray: x.out.stk.tray, anim: x.out.stk.anim, name: x.out.name, icon: x.id === stkTray }))); } catch (e) { console.warn(e); }
@@ -2582,9 +2833,9 @@ async function stkPersist() {
 async function stkRestore() {
   if (stkLoaded) return; stkLoaded = true;
   let saved = null; try { saved = await IDB.get('pack'); } catch (e) {}
-  if (!saved || !saved.length || goal !== 'sticker') return;
-  const add = saved.map(s => { const it = stkItem(s.webp, s.tray, s.anim, s.name); if (s.icon) stkTray = it.id; return it; });
-  items = add.concat(items); render();
+  const add = (saved || []).map(s => { const it = stkItem(s.webp, s.tray, s.anim, s.name); if (s.icon) stkTray = it.id; return it; });
+  stkReady = true;
+  if (goal === 'sticker') { items = add.concat(items); render(); } else stkStash = add.concat(stkStash);   // si ya se fue a otro modo, esperan apartados
 }
 async function trayFromWebp(blob) {
   const bmp = await createImageBitmap(blob), c = new OffscreenCanvas(96, 96), x = c.getContext('2d');
@@ -2610,8 +2861,8 @@ async function stkOpenPack(file) {
     if (title && (!had || !$('stkName').value.trim())) { $('stkName').value = td.decode(title.data).trim().slice(0, 128); store.set('stkName', $('stkName').value); }
     if (author && (!had || !$('stkAuthor').value.trim())) { $('stkAuthor').value = td.decode(author.data).trim().slice(0, 128); store.set('stkAuthor', $('stkAuthor').value); }
     render();
-    $('slotNote').textContent = T('stkPackOpened', { n: add.length }) + ' ' + $('slotNote').textContent;
-  } catch (e) { console.error(e); $('slotNote').textContent = T('stkPackBad'); }
+    toast(T('stkPackOpened', { n: add.length }));
+  } catch (e) { console.error(e); toast(T('stkPackBad')); }
 }
 $('stkOpen').addEventListener('click', () => { if (!busy) $('stkOpenFile').click(); });
 $('stkOpenFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) stkOpenPack(f); });
@@ -2622,12 +2873,10 @@ $('stkNew').addEventListener('click', () => {
   $('stkName').value = ''; store.set('stkName', ''); render();
 });
 
-// ---- casillas del paquete (objetivo Stickers) ----
+// ---- casillas del paquete (modo Stickers) ----
 function renderSlots() {
   const on = goal === 'sticker';
-  $('slotbox').classList.toggle('hidden', !on);
-  drop.classList.toggle('hidden', on);
-  if (on) $('fileinfo').classList.add('hidden');
+  show('slotbox', on);
   if (!on) return;
   const list = items.filter(x => x.st !== 'merged'), done = stkDone().length;
   const total = Math.min(STK.max, Math.max(STK.min, list.length + 1));
@@ -2635,48 +2884,46 @@ function renderSlots() {
   list.slice(0, STK.max).forEach((it, i) => {
     const img = it.st === 'done' && it.out ? it.out.url : it.thumb;
     const tag = it.st === 'done' ? (it === sel ? T('slotEditing') : '') : it.st === 'work' ? T('slotWorking') : it.st === 'error' ? T('slotError') : it.st === 'read' ? T('reading') : T(it === sel ? 'slotEditing' : 'slotPending');
-    cells.push(`<button class="slot full${it === sel ? ' cur' : ''}" data-id="${it.id}" ${busy ? 'disabled' : ''} aria-label="${esc(T('slotN', { i: i + 1 }) + ' · ' + it.file.name)}">${img ? `<img src="${esc(img)}" alt="">` : ''}<span class="num">${i + 1}</span>${tag ? `<span class="tag">${esc(tag)}</span>` : ''}</button>`);
+    cells.push(`<button class="slot full${it === sel ? ' cur' : ''}" data-id="${it.id}" ${busy ? 'disabled' : ''} aria-label="${esc(T('slotN', { i: i + 1 }) + ' · ' + it.file.name)}">${img ? `<img src="${esc(img)}" alt="" draggable="false">` : ''}<span class="num">${i + 1}</span>${tag ? `<span class="tag">${esc(tag)}</span>` : ''}</button>`);
   });
   for (let i = list.length; i < total; i++) {
     const next = i === list.length;
-    cells.push(`<button class="slot${next ? ' next' : ''}" data-add="1" ${busy ? 'disabled' : ''}><span class="plus">+</span><span>${esc(next ? T('slotAdd') : T('slotN', { i: i + 1 }))}</span></button>`);
+    cells.push(`<button class="slot${next ? ' next' : ''}" data-add="1" ${busy ? 'disabled' : ''} aria-label="${esc(next ? T('slotAdd') : T('slotN', { i: i + 1 }))}"><span class="plus">${next ? '+' : i + 1}</span>${next ? `<span>${esc(T('slotAdd'))}</span>` : ''}</button>`);
   }
   setHTML($('slots'), cells.join(''));
-  $('stkNew').classList.toggle('hidden', !done || busy);
+  show('stkNew', !!done && !busy);
   stkPersist();
   $('slotTitle').textContent = T('slotTitle');
-  $('slotNote').textContent = done < STK.min ? T('slotNeed', { n: done, m: STK.min, f: STK.min - done }) : T('slotEnough', { n: done });
+  $('slotNote').textContent = !done ? T('slotNeed0') : done < STK.min ? T(STK.min - done === 1 ? 'slotNeed1' : 'slotNeed', { n: done, f: STK.min - done }) : T('slotEnough', { n: done });
 }
 $('slots').addEventListener('click', e => {
   const b = e.target.closest('.slot'); if (!b || busy) return;
   if (b.dataset.add) { $('file').multiple = false; $('file').click(); setTimeout(() => { $('file').multiple = true; }, 0); return; }
   const it = items.find(x => x.id === +b.dataset.id); if (!it) return;
-  if (sel !== it) { sel = it; selGen++; selView = null; $('selBody').classList.add('hidden'); render(); drawTrimFrames(); drawCropFrame(); refreshEstimate(); }
-  requestAnimationFrame(() => $('step2').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  if (sel !== it) choose(it);
+  goTo('fileSec', 'nearest');
 });
 $('stkDiscard').addEventListener('click', () => {
   const it = sel; if (!it || busy) return;
-  items = items.filter(x => x !== it); disposeItem(it); sel = null;
-  selGen++; selView = null; $('selBody').classList.add('hidden');
-  closeCompare(); $('summary').classList.add('hidden'); $('runerr').classList.add('hidden');
-  render();
-  requestAnimationFrame(() => $('slotbox').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  items = items.filter(x => x !== it); disposeItem(it); hideResult(); choose(null);
+  goTo('slotbox');
 });
 
 function renderPack() {
-  const box = $('stkPack'), list = goal === 'sticker' ? stkDone() : [];
-  box.classList.toggle('hidden', !list.length || busy);
+  const list = goal === 'sticker' ? stkDone() : [];
+  show('stkPack', list.length >= STK.min && !busy);   // antes de tener los 3 no hay nada que pasar
   if (!list.length) return;
   if (!list.some(x => x.id === stkTray)) stkTray = list[0].id;
   const anim = list.some(x => x.out.stk.anim), still = list.some(x => !x.out.stk.anim), n = list.length;
-  setHTML($('stkGrid'), list.slice(0, STK.max).map(x => `<button class="stk" data-id="${x.id}" aria-pressed="${x.id === stkTray}" aria-label="${esc(T('stkIconFor', { n: x.file.name }))}"><img src="${esc(x.out.url)}" alt=""></button>`).join(''));
+  setHTML($('stkGrid'), list.slice(0, STK.max).map(x => `<button class="stk" data-id="${x.id}" aria-label="${esc(T('stkIconFor', { n: x.file.name }))}"><img src="${esc(x.out.url)}" alt="" draggable="false"></button>`).join(''));
+  for (const b of $('stkGrid').children) b.setAttribute('aria-pressed', +b.dataset.id === stkTray);
   $('stkCount').textContent = T('stkCount', { n: Math.min(n, STK.max), t: T(anim ? 'stkKindAnim' : 'stkKindStill') });
-  const warn = [n < STK.min ? T('stkMin', { n: STK.min - n }) : '', n > STK.max ? T('stkMax') : ''].filter(Boolean).join(' ');
-  $('stkMix').classList.toggle('hidden', !(anim && still));
-  $('stkWarn').textContent = warn; $('stkWarn').classList.toggle('hidden', !warn);
-  const few = n < STK.min;
-  $('stkAdd').disabled = $('stkZip').disabled = few;
-  $('stkAdd').classList.toggle('hidden', !(navigator.canShare && /Android/i.test(UA)));
+  const warn = n > STK.max ? T('stkMax') : '';
+  show('stkMix', anim && still);
+  $('stkWarn').textContent = warn; show('stkWarn', !!warn);
+  $('stkAdd').disabled = $('stkZip').disabled = n < STK.min;
+  const can = !!navigator.canShare && /Android/i.test(UA);
+  show('stkAdd', can); $('stkZip').className = can ? 'ghost' : 'go';
 }
 $('stkGrid').addEventListener('click', e => { const b = e.target.closest('.stk'); if (b) { stkTray = +b.dataset.id; renderPack(); stkPersist(); } });
 ['stkName', 'stkAuthor'].forEach(id => $(id).addEventListener('change', () => store.set(id, $(id).value)));
@@ -2922,7 +3169,7 @@ async function runPdf(list, sink) {
 
 // ---------- ajustes guardados, favoritos e historial ----------
 const CTL = ['res', 'vfmt', 'fps', 'rot', 'mute', 'gmax', 'speed', 'afx', 'bgModel', 'bgFill', 'bgColor', 'upScale', 'imgFmt', 'imgMax', 'frMode', 'frEvery', 'frFmt', 'notify', 'pdfOne', 'stkBg', 'stkBorder', 'stkFit', 'stkQual'];
-// el objetivo se guarda en los favoritos, pero al abrir la página siempre se pregunta qué hacer
+// el modo se guarda en los favoritos; al abrir la página se empieza en el inicio (o en el modo de la dirección)
 const snap = () => ({ goal, opt: JSON.parse(JSON.stringify(opt)), ctl: Object.fromEntries(CTL.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])) });
 function applySnap(sn) {
   if (!sn) return;
@@ -2935,32 +3182,34 @@ function applySnap(sn) {
 }
 let saveT = null;
 function saveSettings() { clearTimeout(saveT); saveT = setTimeout(() => store.set('ajustes', snap()), 200); }
+// los favoritos viven en el panel: un toque pone las opciones y va al modo
 function renderFavs() {
   const f = store.get('favoritos') || [];
-  setHTML($('favs'), f.map((x, i) => `<span class="fav"><button class="chip" data-fav="${i}">${esc(x.name)}</button><button class="mini ghostx" data-fdel="${i}" aria-label="${esc(T('delFav', { n: x.name }))}">×</button></span>`).join(''));
-  $('favEmpty').classList.toggle('hidden', f.length > 0);
-  $('favName').placeholder = T('favPh');
+  show('mine', f.length > 0);
+  setHTML($('favs'), f.map((x, i) => `<div class="fav"><button class="nv" data-fav="${i}">${ICON[x.s && x.s.goal] ? icon(x.s.goal) : ''}<span>${esc(x.name)}</span></button><button class="x" data-fdel="${i}" aria-label="${esc(T('delFav', { n: x.name }))}">${XICON}</button></div>`).join(''));
 }
-$('favSave').addEventListener('click', () => { $('favForm').classList.remove('hidden'); $('favSave').classList.add('hidden'); $('favName').value = ''; $('favName').focus(); });
+const favForm = on => { show('favForm', on); show('favSave', !on); $('favRow').querySelector('.i').classList.toggle('hidden', on); };
+$('favSave').addEventListener('click', () => { favForm(true); $('favName').value = ''; $('favName').focus(); });
 const favOk = () => {
   const n = $('favName').value.trim(); if (!n) return;
   const f = (store.get('favoritos') || []).filter(x => x.name !== n); f.push({ name: n, s: snap() }); store.set('favoritos', f.slice(-12));
-  $('favForm').classList.add('hidden'); $('favSave').classList.remove('hidden'); renderFavs();
+  favForm(false); renderFavs(); toast(T('favDone', { n }));
 };
 $('favOk').addEventListener('click', favOk);
-$('favName').addEventListener('keydown', e => { if (e.key === 'Enter') favOk(); if (e.key === 'Escape') { $('favForm').classList.add('hidden'); $('favSave').classList.remove('hidden'); } });
+$('favName').addEventListener('keydown', e => { if (e.key === 'Enter') favOk(); if (e.key === 'Escape') favForm(false); });
 $('favs').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || busy) return;
+  const b = e.target.closest('button'); if (!b) return;
+  if (busy) return toast(T('busyNow'));
   const f = store.get('favoritos') || [];
-  if (b.dataset.fav != null) { const x = f[+b.dataset.fav]; if (x) { applySnap(x.s); if (x.s.goal && GOALS[x.s.goal]) setGoal(x.s.goal); else { render(); refreshEstimate(); } } }
+  if (b.dataset.fav != null) { const x = f[+b.dataset.fav]; if (x) { applySnap(x.s); if (x.s.goal && GOALS[x.s.goal]) nav(x.s.goal); else closeMenu(); render(); redraw(); } }
   else if (b.dataset.fdel != null) { f.splice(+b.dataset.fdel, 1); store.set('favoritos', f); renderFavs(); }
 });
 function addHist(n, j, a, b) { const h = store.get('historial') || []; h.unshift({ n, j, a, b, d: Date.now() }); store.set('historial', h.slice(0, 40)); renderHist(); }
 function renderHist() {
-  const h = store.get('historial') || [];
-  $('histSec').classList.toggle('hidden', !h.length);
-  const df = new Intl.DateTimeFormat(window.LANG === 'es' ? 'es' : 'en', { dateStyle: 'short', timeStyle: 'short' });
-  setHTML($('hist'), h.map(x => `<li><span class="hd">${esc(df.format(new Date(x.d)))}</span><span class="hn">${esc(x.n)}</span><span class="hm">${esc(T('job_' + x.j))} · ${fmt(x.a)} → <b>${fmt(x.b)}</b></span></li>`).join(''));
+  const h = store.get('historial') || [], now = new Date(), L = window.LANG === 'es' ? 'es' : 'en';
+  const hour = new Intl.DateTimeFormat(L, { timeStyle: 'short' }), day = new Intl.DateTimeFormat(L, { day: 'numeric', month: 'short' });
+  $('histN').textContent = h.length || ''; show('histFoot', h.length > 0);
+  setHTML($('hist'), h.length ? h.map(x => { const d = new Date(x.d); return `<li title="${esc(T('job_' + x.j))}">${icon(JOB_GOAL[x.j] || 'compress')}<span class="hn">${esc(x.n)}</span><span class="hm">${fmt(x.a)} → <b>${fmt(x.b)}</b></span><span class="hd">${esc((d.toDateString() === now.toDateString() ? hour : day).format(d))}</span></li>`; }).join('') : `<li class="none">${esc(T('histNone'))}</li>`);
 }
 $('histClear').addEventListener('click', () => { store.set('historial', []); renderHist(); });
 
@@ -2973,16 +3222,16 @@ $('notify').addEventListener('change', async e => {
   }
   saveSettings();
 });
-if (!window.Notification) $('notifyBox').classList.add('hidden');
+if (!window.Notification) show('notifyBox', false);
 async function notifyDone(title, body, secs) {
-  if (document.hidden) document.title = '✓ ' + T('title');
+  if (document.hidden) document.title = '✓ ' + pageTitle();
   if (!$('notify').checked || !window.Notification || Notification.permission !== 'granted' || (!document.hidden && secs < 20)) return;
   try { const r = await navigator.serviceWorker?.getRegistration(); if (r) { await r.showNotification(title, { body, icon: 'icon-192.png', tag: 'compresor' }); return; } } catch (e) {}
   try { new Notification(title, { body, icon: 'icon-192.png' }); } catch (e) {}
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = T('title'); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = pageTitle(); });
 
-// ---------- archivos compartidos desde otra app (Android: Compartir → Compresor) ----------
+// ---------- archivos compartidos desde otra app (Android: Compartir → Kuma) ----------
 (async () => {
   if (!/[?&]compartido=1/.test(location.search) || !('caches' in window)) return;
   try {
@@ -2995,6 +3244,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) docu
 
 applySnap(store.get('ajustes'));
 renderHist();
-
-render();
+// la dirección puede traer el modo (…/#comprimir)
+const goal0 = goalOf(location.hash);
+if (goal0) setGoal(goal0); else render();
 }

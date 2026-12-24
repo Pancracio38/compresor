@@ -12,7 +12,7 @@ Comprime, convierte, recorta y mejora videos, fotos, GIFs y audio en tu propio d
 | --- | --- |
 | **Comprimir** | Videos, fotos, GIFs y audio más livianos. *Automático* baja todo lo que se puede sin que se note; *Elegir el peso* busca la mejor calidad que entra en ese máximo. |
 | **Convertir** | HEIC, AVIF, TIFF, SVG, ICO, BMP, WebP, PNG y JPG a JPG, PNG, WebP, AVIF, GIF, BMP, ICO o PDF (varias en uno solo). MP4, MOV, MKV y WebM entre sí, o a GIF y audio. MP3, WAV, M4A, OGG y FLAC entre sí. GIF a MP4 o WebM. |
-| **Recortar y editar** | Cortar un trozo con el video en marcha (línea de tiempo con sus cuadros, cuadro a cuadro y vista de cerca), recortar una zona guiándose por el cuadro que uno elija (con detección de bordes negros), girar, cambiar la velocidad sin cambiar el tono, emparejar el volumen y quitar ruido. |
+| **Recortar y editar** | Cortar un trozo de un video o un GIF viéndolo en marcha (línea de tiempo con sus cuadros, cuadro a cuadro y vista de cerca), recortar una zona guiándose por el cuadro que uno elija (con detección de bordes negros), girar, cambiar la velocidad sin cambiar el tono, emparejar el volumen y quitar ruido. |
 | **Quitar fondo** | De fotos, dibujos y GIFs, solo o a mano: se toca lo que se queda y lo que se quita. |
 | **Mejorar calidad** | Agranda ×2 o ×4 fotos, GIFs y videos cortos. |
 | **Stickers de WhatsApp** | Paquetes de 3 a 30 stickers, fijos o animados (512×512, 100 KB o 500 KB). Se descargan como `.wastickers` o se pasan con la app de Android **Añadir stickers** (`descargas/anadir-stickers.apk`, código aparte). |

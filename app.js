@@ -13,6 +13,7 @@ const dec = s => window.LANG === 'es' ? s.replace('.', ',') : s;
 const fmt = b => b >= 1024 * MiB ? dec((b / 1024 / MiB).toFixed(2)) + ' GB' : b >= MiB ? dec((b / MiB).toFixed(b < 10 * MiB ? 1 : 0)) + ' MB' : Math.max(1, Math.round(b / KiB)) + ' KB';
 const t = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const tPrec = (s, n = 1) => { const k = 10 ** n; s = Math.max(0, Math.round(s * k) / k); const m = Math.floor(s / 60), x = s - m * 60; return m + ':' + (x < 9.9999 ? '0' : '') + dec(x.toFixed(n)); };
+const secsT = s => s < 60 ? dec(s.toFixed(1)) + ' s' : t(s);   // cuánto dura un trozo
 const parseTime = str => { str = String(str).trim().replace(',', '.'); if (!str) return NaN; const p = str.split(':').map(Number); if (p.some(isNaN)) return NaN; return p.reduce((a, b) => a * 60 + b, 0); };
 const even = n => Math.max(2, Math.round(n / 2) * 2);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -92,10 +93,14 @@ const VM = () => goal === 'edit' ? 'q' : opt.vmode;
 const QL = () => goal === 'edit' ? 'alta' : opt.qual;
 const RES = () => goal === 'edit' ? 'orig' : $('res').value;
 const CROP_JOBS = ['compress', 'gif', 'gifbg', 'gedit', 'frames', 'bg', 'up', 'img', 'iedit', 'stk', 'vup', 'gifup'];
-const TRIM_JOBS = ['compress', 'gif', 'audio', 'acomp', 'frames', 'vconv', 'stk', 'vup'];
+const TRIM_JOBS = ['compress', 'gif', 'audio', 'acomp', 'frames', 'vconv', 'stk', 'vup', 'gedit', 'gifbg', 'gifup', 'gconv'];
 const cropOn = it => CROP_JOBS.includes(jobOf(it));
-const trimOn = it => TRIM_JOBS.includes(jobOf(it));
-const ctxOf = it => { const i = it.info || {}, cr = cropOn(it) ? it.crop || null : null, one = oneOf(it) && !!it.trim, tr = !one && trimOn(it) ? it.trim : null; return { file: it.file, info: it.info, a: one ? posOf(it) : tr ? tr.a : 0, b: tr ? tr.b : (i.dur || 0), get dur() { return Math.max(0.1, this.b - this.a); }, trimmed: !!tr && (tr.a > 0.05 || tr.b < i.dur - 0.05), crop: cr, w: cr ? cr.w : i.w, h: cr ? cr.h : i.h, spd: spdOf(it) }; };
+const trimOn = it => TRIM_JOBS.includes(jobOf(it)) || oneOf(it);
+const ctxOf = it => {
+  const I = it.info || {}, gif = it.kind === 'gif' && !!it.info, D = gif ? lenOf(it) : I.dur || 0, e = gif ? 0.001 : 0.05;
+  const cr = cropOn(it) ? it.crop || null : null, one = oneOf(it) && !!it.trim, tr = !one && trimOn(it) ? it.trim || null : null;
+  return { file: it.file, info: gif && tr ? gifCut(it.info, tr) : it.info, a: one ? posOf(it) : tr ? tr.a : 0, b: tr ? tr.b : D, get dur() { return Math.max(gif ? 0.02 : 0.1, this.b - this.a); }, trimmed: !!tr && (tr.a > e || tr.b < D - e), crop: cr, w: cr ? cr.w : I.w, h: cr ? cr.h : I.h, spd: spdOf(it) };
+};
 const cropOpt = c => ({ left: c.x, top: c.y, width: c.w, height: c.h });
 const mergeOn = () => goal === 'merge' && items.filter(x => x.kind === 'video' && !broken(x)).length > 1;
 const pdfOn = () => goal === 'convert' && opt.cv.img === 'pdf' && $('pdfOne').checked && items.filter(x => x.kind === 'img' && !broken(x)).length > 1;
@@ -398,6 +403,7 @@ async function openItem(it) {
       if (!CAN_GIFDEC) throw new Error(T('noGifBrowser'));
       it.info = await gifOpen(it.file);
       it.thumb = URL.createObjectURL(it.file);
+      if (it.info.n > 1) { it.trim = { a: 0, b: lenOf(it) }; stkTrim(it); }
     } else if (it.kind === 'img') {
       if (!CAN_IMG) throw new Error(T('noImgBrowser'));
       it.info = await imgOpen(it.file);
@@ -429,6 +435,7 @@ async function openItem(it) {
 
 function disposeItem(it) {
   if (PL.it === it) plClose();
+  if (GC.it === it) gifDrop();
   try { it.info && it.info.dec && it.info.dec.close(); } catch (e) {}
   try { it.info && it.info.bmp && it.info.bmp.close(); } catch (e) {}
   if (it.thumb && it.thumb.startsWith('blob:')) URL.revokeObjectURL(it.thumb);
@@ -457,13 +464,13 @@ function statusText(it) {
   if (it.st === 'merged') return T('mergedInto', { n: esc(it.mergedName) });
   const i = it.info, sz = fmt(it.file.size);
   if (it.st === 'done') return isComp(it) ? `${sz} → <b>${fmt(it.out.size)}</b>` + (it.out.size < it.file.size ? ` (${T('less', { p: Math.round((1 - it.out.size / it.file.size) * 100) })})` : '') : `${esc(fmtLabel({ name: it.out.name, type: '' }))} · <b>${fmt(it.out.size)}</b>`;
-  const meta = [sz, it.kind === 'video' || it.kind === 'audio' ? t(i.dur) : '', it.kind === 'audio' ? '' : `${i.w}×${i.h}`].filter(Boolean).join(' · ');
+  const meta = [sz, it.kind === 'video' || it.kind === 'audio' ? t(i.dur) : it.trim ? secsT(lenOf(it)) : '', it.kind === 'audio' ? '' : `${i.w}×${i.h}`].filter(Boolean).join(' · ');
   if (goal && it.st === 'ready' && !jobOf(it)) return '<span class="bad">' + esc(T('notForGoal', { g: T('g_' + goal) })) + '</span>';
   if (it.st === 'work') return esc(T('working')) + (it.pct != null ? ' ' + Math.floor(it.pct * 100) + ' %' : '');
   if (busy) return sz + ' · ' + esc(T('waiting'));
   if (it.st === 'cancel') return meta + ' · ' + esc(T('cancelledShort'));
   const X = ctxOf(it);
-  return meta + (X.trimmed ? ' · ' + T('trimmedTo', { d: t(X.dur) }) : '') + (X.crop ? ' · ' + T('croppedTo', { w: Math.round(X.crop.w), h: Math.round(X.crop.h) }) : '');
+  return meta + (X.trimmed ? ' · ' + T('trimmedTo', { d: secsT(X.dur) }) : '') + (X.crop ? ' · ' + T('croppedTo', { w: Math.round(X.crop.w), h: Math.round(X.crop.h) }) : '');
 }
 
 function renderQueue() {
@@ -497,7 +504,7 @@ const redraw = () => { drawStage(); refreshEstimate(); };
 function autoTools() {
   const it = sel, X = it && it.info ? ctxOf(it) : null, free = !!it && !selOpen() && !isStk(it);   // marcando a mano, o con el sticker ya hecho, quedan cerradas
   show('trimBody', free && (EDIT_GOALS.includes(goal) || !!(X && X.trimmed)));
-  show('cropBody', free && goal === 'edit' && !!it && (it.kind === 'img' || it.kind === 'gif'));
+  show('cropBody', free && goal === 'edit' && !!it && (it.kind === 'img' || (it.kind === 'gif' && !(it.info && it.info.n > 2))));   // lo que no dura, solo se recorta
 }
 function choose(it) { sel = it; selGen++; selView = null; show('selBody', !!it && handMode(it) && !hasMarks(it)); autoTools(); render(); redraw(); }
 $('queue').addEventListener('click', async e => {
@@ -537,11 +544,13 @@ const pressGroup = (id, attr, val) => $(id).querySelectorAll('.chip').forEach(x 
 // ---------- qué hacer ----------
 const ACC = { v: 'video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts', i: 'image/*,.heic,.heif,.hif,.tif,.tiff,.svg,.ico,.jfif,.avif', a: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac' };
 const ACCEPT = { compress: 'via', convert: 'via', edit: 'vi', up: 'vi', bg: 'i', gif: 'v', merge: 'v', audio: 'va', frames: 'v', sticker: 'vi' };
-// un sticker animado dura como máximo 10 s: un video largo empieza con los primeros 5 s elegidos (y al salir de stickers vuelve a estar entero)
+// un sticker animado dura como máximo 10 s: un video largo empieza con los primeros 5 s elegidos, y un GIF largo con los que entran
+// (al salir de stickers vuelven a estar enteros)
 function stkTrim(it) {
-  if (it.kind !== 'video' || !it.trim || !it.info) return;
-  if (goal === 'sticker') { if (it.trim.a < 0.05 && it.trim.b > it.info.dur - 0.05 && it.info.dur > 10) it.trim = it.autoTrim = { a: 0, b: 5 }; }
-  else if (it.autoTrim) { if (it.trim === it.autoTrim) it.trim = { a: 0, b: it.info.dur }; it.autoTrim = null; }
+  if (!['video', 'gif'].includes(it.kind) || !it.trim || !it.info) return;
+  const D = lenOf(it), gif = it.kind === 'gif', e = gif ? 0.001 : 0.05;
+  if (goal === 'sticker') { if (it.trim.a < e && it.trim.b > D - e && D > STK.secs) it.trim = it.autoTrim = { a: 0, b: gif ? gifFit(it.info, 0) : 5 }; }
+  else if (it.autoTrim) { if (it.trim === it.autoTrim) it.trim = { a: 0, b: D }; it.autoTrim = null; }
 }
 function setGoal(g) {
   const was = goal;
@@ -556,7 +565,7 @@ function setGoal(g) {
   }
   if (g === 'sticker' && was !== 'sticker') { items = stkStash.concat(items); stkStash = []; }
   goal = g;
-  items.forEach(stkTrim);
+  items.forEach(x => { stkTrim(x); x.held = false; });
   if (g === 'gif' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
   $('moreBox').open = g === 'edit';
   selGen++; selView = null; show('selBody', !!sel && handMode(sel) && !hasMarks(sel));
@@ -600,6 +609,7 @@ const curFmt = kind => goal === 'audio' ? opt.af : opt.cv[kind];
 $('cvFmt').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b || busy || !sel || !sel.kind) return;
   if (goal === 'audio') opt.af = b.dataset.f; else opt.cv[sel.kind] = b.dataset.f;
+  if (sel.kind === 'gif') autoTools();   // a video se corta; a foto se elige un cuadro
   if (b.dataset.f === 'gif' && sel.kind === 'video' && opt.gt.u === '%') opt.gt = { v: 5, u: 'MB' };
   render(); refreshEstimate(); drawStage();
 });
@@ -703,15 +713,15 @@ function render() {
 }
 
 // ---------- cortar un trozo ----------
-// un trozo (o un sticker, que dura 10 s como máximo) nunca queda más corto que medio segundo
+// un trozo nunca queda más corto que medio segundo (dos cuadros en un GIF), ni más largo que 10 s si es para un sticker
 const cutting = () => shown('trimbox') && shown('trimBody') && !oneOf(sel);
 const cropping = () => shown('cropbox') && cropOpen();
 const rangeOf = it => it.trim && trimOn(it) && !oneOf(it) ? it.trim : { a: 0, b: lenOf(it) };
 function renderTrim() {
-  const it = sel, on = !!it && (it.kind === 'video' || it.kind === 'audio') && !!it.info && !it.restored && trimOn(it) && !mergeOn();
+  const it = sel, one = oneOf(it), on = !!it && !!it.trim && !!it.info && !it.restored && trimOn(it) && !mergeOn() && (one || it.kind !== 'gif' || it.info.n > 2);
   show('trimbox', on);
   if (!on) return;
-  const X = ctxOf(it), one = oneOf(it);
+  const X = ctxOf(it);
   if (one) show('trimBody', true);
   const open = shown('trimBody');
   $('trimBody').classList.toggle('single', one); $('taL').textContent = T(one ? 'moment' : 'start');
@@ -719,7 +729,7 @@ function renderTrim() {
   setHTML($('trimHelp'), T(one ? 'momentHelp' : 'trimHelp'));
   show('trimToggle', !one); $('trimToggle').textContent = T(open ? 'cropDone' : X.trimmed ? 'cropEdit' : 'trimOpen'); $('trimToggle').setAttribute('aria-expanded', open); $('trimToggle').disabled = busy;
   for (const id of ['ta', 'tb', 'cutA', 'cutB', 'trimAll']) $(id).disabled = busy;
-  show('trimAll', X.trimmed && !(jobOf(it) === 'stk' && it.info.dur > STK.secs));
+  show('trimAll', X.trimmed && !(jobOf(it) === 'stk' && lenOf(it) > STK.secs));
   paintTrim();
 }
 // lo que cambia mientras se arrastra: va aparte para no volver a dibujar toda la página en cada movimiento
@@ -727,38 +737,42 @@ function paintTrim() {
   const it = sel, X = ctxOf(it), r = rangeOf(it), f = document.activeElement;
   if (f !== $('ta')) $('ta').value = tPrec(oneOf(it) ? headOf(it) : r.a, 2);
   if (f !== $('tb')) $('tb').value = tPrec(r.b, 2);
-  $('trimLen').textContent = X.trimmed ? X.dur < 60 ? dec(X.dur.toFixed(1)) + ' s' : t(X.dur) : '';
+  $('trimLen').textContent = X.trimmed ? secsT(X.dur) : '';
   if (plOn(it)) paintTL();
 }
 let trimTimer = null;
 const trimLater = () => { clearTimeout(trimTimer); trimTimer = setTimeout(() => { drawStage(); refreshEstimate(); }, 250); };
 function setTrim(a, b, which, live) {
   const it = sel; if (!it || !it.trim || busy) return;
-  const D = it.info.dur, min = Math.min(0.5, D), max = jobOf(it) === 'stk' ? STK.secs : Infinity;
-  a = Math.max(0, Math.min(a, D)); b = Math.max(0, Math.min(b, D));
-  if (b - a < min) { if (which === 'a') { a = Math.max(0, b - min); b = Math.max(b, a + min); } else { b = Math.min(D, a + min); a = Math.min(a, b - min); } }
-  if (b - a > max) { if (which === 'b') a = b - max; else b = a + max; }
+  const D = lenOf(it), min = Math.min(0.5, D), max = jobOf(it) === 'stk' ? STK.secs : Infinity;
+  if (it.kind === 'gif') {   // de cuadro a cuadro: los extremos se pegan al borde más cercano
+    const { n, at } = it.info; let i = gifEdge(it.info, a), j = gifEdge(it.info, b);
+    if (j - i < 2) { if (which === 'a') { i = Math.max(0, j - 2); j = Math.max(j, i + 2); } else { j = Math.min(n, i + 2); i = Math.min(i, j - 2); } }
+    while (at[j] - at[i] > max * 1000 + 1 && j - i > 2) if (which === 'b') i++; else j--;
+    a = at[i] / 1000; b = at[j] / 1000;
+  } else {
+    a = Math.max(0, Math.min(a, D)); b = Math.max(0, Math.min(b, D));
+    if (b - a < min) { if (which === 'a') { a = Math.max(0, b - min); b = Math.max(b, a + min); } else { b = Math.min(D, a + min); a = Math.min(a, b - min); } }
+    if (b - a > max) { if (which === 'b') a = b - max; else b = a + max; }
+  }
   it.trim = { a, b }; it.est = null;
   if (live) { paintTrim(); plan(); } else { render(); trimLater(); }
 }
+// poner un extremo en un punto exacto: si queda del otro lado, el trozo entero se corre hasta ahí
+const putA = x => { const { a, b } = sel.trim; setTrim(x, x < b - (sel.kind === 'gif' ? 0.001 : 0.4) ? b : x + b - a, 'a'); };
+const putB = x => { const { a, b } = sel.trim; setTrim(x > a + (sel.kind === 'gif' ? 0.001 : 0.4) ? a : x - (b - a), x, 'b'); };
 // Los dos extremos se ven al moverlos: en el inicio, el primer cuadro del trozo; en el fin, el último
-const seeA = () => plSeek(sel.trim.a), seeB = () => plSeek(sel.trim.b, sel.trim.b - frameLen(sel) / 2);
+const seeA = () => plSeek(sel.trim.a), seeB = () => plSeek(sel.trim.b, lastOf(sel, sel.trim.b));
 $('ta').addEventListener('change', e => {
   const v = parseTime(e.target.value); if (isNaN(v)) return renderTrim();
-  if (oneOf(sel)) { plSeek(v); return render(); }
-  setTrim(v, sel.trim.b, 'a'); seeA();
+  if (oneOf(sel)) { plPause(true); plSeek(v); return render(); }
+  putA(v); seeA();
 });
-$('tb').addEventListener('change', e => { const v = parseTime(e.target.value); if (isNaN(v)) return renderTrim(); setTrim(sel.trim.a, v, 'b'); seeB(); });
-$('trimAll').addEventListener('click', () => { if (sel) setTrim(0, sel.info.dur, 'both'); });
-// «Empieza aquí» y «Termina aquí»: donde está parado. Si queda del otro lado, el trozo entero se corre hasta ahí
-$('cutA').addEventListener('click', () => {
-  const it = sel, x = hereOf(it), { a, b } = it.trim; PL.free = false;
-  setTrim(x, x < b - 0.4 ? b : x + b - a, 'a');
-});
-$('cutB').addEventListener('click', () => {
-  const it = sel, x = hereOf(it) + (it.kind === 'audio' ? 0 : frameLen(it)), { a, b } = it.trim; PL.free = false;
-  setTrim(x > a + 0.4 ? a : x - (b - a), x, 'b');
-});
+$('tb').addEventListener('change', e => { const v = parseTime(e.target.value); if (isNaN(v)) return renderTrim(); putB(v); seeB(); });
+$('trimAll').addEventListener('click', () => { if (sel) setTrim(0, lenOf(sel), 'both'); });
+// «Empieza aquí» y «Termina aquí»: el cuadro que se está viendo es el primero, o el último, del trozo
+$('cutA').addEventListener('click', () => { PL.free = false; putA(hereOf(sel)); });
+$('cutB').addEventListener('click', () => { const it = sel, x = hereOf(it); PL.free = false; putB(it.kind === 'gif' ? it.info.at[gifAt(it, x) + 1] / 1000 : x + frameLen(it)); });
 // una herramienta abierta a la vez: así se sabe qué se está moviendo
 function openTool(id) {
   if (shown('selbox') && selOpen()) selClose();
@@ -771,28 +785,32 @@ $('trimToggle').addEventListener('click', () => { openTool(shown('trimBody') ? '
 // ---------- reproductor y línea de tiempo ----------
 // El video se reproduce, se pausa y se mueve cuadro a cuadro ahí mismo: para recortar una zona viendo el cuadro que uno quiera
 // y para cortar un trozo viendo cómo se mueve. El <video> del navegador muestra el mismo cuadro que después se corta y va fluido
-// en el celular; los GIF y lo que no sabe abrir (.ts) se dibujan cuadro a cuadro en el lienzo (PL.soft).
-// it.pos = segundo en el que está parado; sin definir, nadie lo tocó todavía y se ve una imagen de muestra.
+// en el celular; los GIF y lo que no sabe abrir (.ts) se dibujan cuadro a cuadro en el lienzo (PL.soft). Un GIF anda solo y se repite.
+// it.pos = segundo en el que está parado; sin definir, nadie lo tocó todavía y se ve una imagen de muestra (o el GIF andando).
 const vid = $('vid');
-const PL = { it: null, on: false, soft: false, url: '', want: null, ft: null, from: null, step: null, free: false, mute: false, owe: false, lag: false, run: 0, drawing: false, clock: null, input: null, sink: null };
+const PL = { it: null, on: false, soft: false, url: '', want: null, ft: null, from: null, step: null, free: false, mute: false, owe: false, lag: false, run: 0, drawing: false, ask: 0, back: false, clock: null, input: null, sink: null };
 const EDIT_GOALS = ['edit', 'gif', 'frames', 'sticker', 'up'];   // aquí lo primero es elegir el trozo
 const lenOf = it => it.kind === 'gif' ? it.info.total / 1000 : it.info.dur;
 const frameLen = it => it.kind === 'gif' ? it.info.total / 1000 / it.info.n : it.kind === 'audio' ? 0 : 1 / (it.info.fps || 30);
-const oneOf = it => !!it && jobOf(it) === 'frames' && $('frMode').value === 'one';   // una foto: se elige un momento, no un trozo
+const lastOf = (it, s) => s - (it.kind === 'gif' ? 0.002 : frameLen(it) / 2);   // un punto del último cuadro antes de s
+const oneOf = it => !!it && (jobOf(it) === 'frames' ? $('frMode').value === 'one' : it.kind === 'gif' && jobOf(it) === 'iconv');   // una foto: se elige un momento, no un trozo
 // lo que se ve en la vista previa, y dónde va la aguja
 const posOf = it => it.pos ?? (it.kind !== 'video' ? (it.trim ? it.trim.a : 0) : it.trim.a ? it.trim.a + frameLen(it) / 2 : Math.min(it.info.dur * 0.1, Math.max(0, it.info.dur - 0.05)));
 const headOf = it => it.pos ?? (oneOf(it) ? posOf(it) : rangeOf(it).a);
 const loops = it => it.kind === 'gif' || ['gif', 'stk'].includes(jobOf(it));   // lo que sale se repite, así que aquí también
-const plCan = it => !!it && !!it.info && !it.restored && !!jobOf(it) && ['video', 'audio', 'gif'].includes(it.kind) && !mergeOn() && !(shown('selbox') && selOpen());
+const plCan = it => !!it && !!it.info && !it.restored && !!jobOf(it) && !!it.trim && !mergeOn() && !(shown('selbox') && selOpen());
 function plOn(it) {
   if (!plCan(it)) return false;
   if (it.kind === 'audio') return trimOn(it);
-  if (it.kind === 'gif') return cropping();
-  return cutting() || cropping() || (!isStk(it) && (it.pos !== undefined || EDIT_GOALS.includes(goal)));
+  return cutting() || cropping() || (!isStk(it) && (EDIT_GOALS.includes(goal) || (it.kind === 'gif' ? it.held || oneOf(it) || ctxOf(it).trimmed : it.pos !== undefined)));
 }
 // dónde empieza el cuadro que se está viendo (null si todavía no llega el último que se pidió)
-const seenAt = it => PL.it === it && PL.ft !== null && PL.want === null && !vid.seeking && Math.abs(PL.ft - headOf(it)) < frameLen(it) * 1.6 ? PL.ft : null;
-const hereOf = it => seenAt(it) ?? headOf(it);
+function seenAt(it) {
+  if (PL.it !== it || PL.ft === null) return null;
+  if (it.kind === 'gif') return PL.ft;
+  const d = (headOf(it) - PL.ft) / frameLen(it); return PL.want === null && !vid.seeking && d > -0.2 && d < 1.2 ? PL.ft : null;
+}
+const hereOf = it => seenAt(it) ?? (PL.step === headOf(it) ? PL.step - frameLen(it) / 2 : headOf(it));
 
 const PLI = {
   play: '<svg viewBox="0 0 24 24" class="f" aria-hidden="true"><path d="M8 5.4v13.2a.9.9 0 0 0 1.4.7l10-6.6a.9.9 0 0 0 0-1.5l-10-6.6A.9.9 0 0 0 8 5.4z"/></svg>',
@@ -808,6 +826,7 @@ const plName = (id, k) => { $(id).setAttribute('aria-label', T(k)); $(id).title 
 function renderPlayer() {
   const it = sel, on = plOn(it);
   if (PL.it && (PL.it !== it || !on || busy)) plClose();   // otro archivo, o empezó a procesar: se suelta el decodificador
+  if (GC.it && (GC.it !== it || busy)) gifDrop();
   show('player', on);
   show('bigPlay', shown('stage') && it.kind === 'video' && it.pos === undefined && plCan(it) && !cropping() && !oneOf(it) && !isStk(it) && !busy);
   plName('bigPlay', 'play');
@@ -820,7 +839,7 @@ function renderPlayer() {
   tlView(it);
   show('plNear', D > 20); setHTML($('plNear'), PLI[TL.near ? 'far' : 'near']); plName('plNear', TL.near ? 'plFar' : 'plNear');
   show('plSnd', it.kind !== 'gif' && it.info.audio && !PL.soft); setHTML($('plSnd'), PLI[PL.mute || noSnd ? 'mute' : 'snd']); plName('plSnd', PL.mute ? 'plUnmute' : 'plMute'); $('plSnd').disabled = noSnd;
-  $('plTot').textContent = T('ofTot', { t: t(D) });
+  $('plTot').textContent = T('ofTot', { t: it.kind === 'gif' && D < 60 ? tPrec(D, 2) : t(D) });
   show('tlMap', TL.near); show('tlSel', cutting()); show('tlA', cutting()); show('tlB', cutting());
   paintTL(); drawStrip();
 }
@@ -833,12 +852,13 @@ const seeStage = () => requestAnimationFrame(() => {
 function plOpen(it) {
   if (PL.it === it) return;
   plClose(); PL.it = it;
-  if (it.kind === 'gif' || (/\.m?2?ts$/i.test(it.file.name) && !vid.canPlayType('video/mp2t'))) { PL.soft = true; return; }
+  if (it.kind === 'gif') { PL.soft = true; gifFill(it); return; }
+  if (/\.m?2?ts$/i.test(it.file.name) && !vid.canPlayType('video/mp2t')) { PL.soft = true; return; }
   PL.url = URL.createObjectURL(it.file); vid.src = PL.url;
 }
 function plClose() {
-  const it = PL.it; if (!it) return;
-  plPause(true);
+  const it = PL.it, on = PL.on; if (!it) return;
+  plPause(true); if (on && it.kind === 'gif') it.pos = undefined;   // un GIF que andaba no quedó parado en ningún cuadro
   // queda dibujado el último cuadro que se vio (si estaba buscando otro, se dibuja aparte)
   if (it === sel && it.kind === 'video') {
     if (PL.want === null && !vid.seeking && vid.readyState > 1 && $('cropStage').classList.contains('live') && Math.abs(vid.currentTime - it.pos) < frameLen(it)) { softPaint(it, vid); stageSig = stageKey(it); }
@@ -861,22 +881,27 @@ function plSoft() {
 function plSeek(s, shownAt = s) {
   const it = sel; if (!plCan(it) || busy) return;
   const D = lenOf(it), first = it.pos === undefined;
-  it.pos = Math.max(0, Math.min(D, s));
-  plOpen(it); PL.want = Math.max(0, Math.min(D - frameLen(it) / 2, shownAt)); plFlush();
+  it.pos = Math.max(0, Math.min(D, s)); PL.ask++;
+  plOpen(it);
+  if (PL.on && it.kind === 'gif') { softRun(it, it.pos); return plPaint(); }   // andando, sigue desde ahí
+  PL.want = Math.max(0, Math.min(lastOf(it, D), shownAt)); plFlush();
   if (first) renderStage(); else plPaint();
 }
 // va al último punto pedido; si todavía está buscando el anterior, espera y salta directo al más nuevo
-async function plFlush() {
+async function plFlush(force) {
   const it = PL.it; if (!it || PL.want === null) return;
   if (PL.soft) {
     if (it.kind === 'audio') { PL.want = null; return; }
+    if (it.kind === 'gif' && gifQuick(it)) return;
     if (PL.drawing) return; PL.drawing = true;
     try { while (PL.it === it && PL.want !== null) { const s = PL.want; PL.want = null; await softShow(it, s); } } catch (e) { console.warn(e); } finally { PL.drawing = false; }
     return;
   }
   if (vid.readyState < 1 || vid.seeking) return;
   const s = PL.want; PL.want = null;
-  if (Math.abs(vid.currentTime - s) > 0.002) vid.currentTime = s; else plLive();
+  if (Math.abs(vid.currentTime - s) > 0.002) vid.currentTime = s;
+  else if (force) vid.currentTime = s + frameLen(it) / 8;   // al mismo punto exacto no iría a ningún lado
+  else plLive();
 }
 const plLive = () => { if (PL.it && !PL.soft && PL.it.kind === 'video') $('cropStage').classList.add('live'); };
 vid.addEventListener('loadedmetadata', () => { if (PL.it && PL.it.kind === 'video' && !vid.videoWidth) plSoft(); else plFlush(); });
@@ -887,7 +912,7 @@ if (vid.requestVideoFrameCallback) { const cb = (n, m) => { if (PL.it && !PL.sof
 
 function plPlay() {
   const it = sel; if (!plCan(it) || busy) return;
-  const D = lenOf(it), r = rangeOf(it), fl = frameLen(it) || 0.02;
+  const D = lenOf(it), r = rangeOf(it), fl = it.kind === 'gif' ? 0.002 : frameLen(it) || 0.02;
   let s = it.pos ?? (oneOf(it) ? posOf(it) : r.a);
   if (Math.abs(s - r.b) < fl * 1.5 || s > D - fl * 1.5) s = r.a;   // estaba al final: empieza otra vez
   $('cmpVideo').pause(); plOpen(it);
@@ -901,11 +926,23 @@ function plPlay() {
 // moving = enseguida va a ir a otro punto
 function plPause(moving) {
   if (!PL.on) return;
-  const it = PL.it, fl = frameLen(it); PL.on = false; PL.run++;
+  const it = PL.it, fl = frameLen(it), run = ++PL.run, ask = PL.ask; PL.on = false;
   if (!PL.soft) { vid.pause(); if (PL.want === null && !vid.seeking && vid.readyState > 1) it.pos = vid.currentTime; }
   // queda parado justo en el cuadro que se estaba viendo: el reloj del video puede ir un cuadro corrido
   if (it.kind !== 'audio' && PL.ft !== null && (PL.soft ? !PL.lag : Math.abs(PL.ft - it.pos) < fl * 3)) it.pos = PL.step = PL.ft + (it.kind === 'gif' ? 0.001 : fl / 2);
-  if (moving !== true && it.kind !== 'audio' && PL.want === null && (!PL.soft || PL.lag)) { PL.want = it.pos; plFlush(); }
+  if (moving !== true && it.kind !== 'audio' && PL.want === null) {
+    if (PL.soft) { if (PL.lag) { PL.want = it.pos; plFlush(); } }
+    else {   // en un equipo lento, el aviso de qué cuadro quedó a la vista llega un instante después: se lo espera, y el video se clava ahí
+      let left = 2;
+      const hold = () => {
+        if (PL.run !== run || PL.ask !== ask || PL.it !== it || PL.on || PL.want !== null || vid.seeking) return;
+        if (left--) return requestAnimationFrame(hold);
+        if (PL.ft !== null && Math.abs(PL.ft - vid.currentTime) < Math.max(0.5, fl * 3)) it.pos = PL.step = PL.ft + fl / 2;
+        PL.want = it.pos; plFlush(true); plPaint();
+      };
+      requestAnimationFrame(hold);
+    }
+  }
   if (PL.it === sel && shown('player')) { setHTML($('plPlay'), PLI.play); plName('plPlay', 'play'); plPaint(); }
   if (PL.owe) { PL.owe = false; trimLater(); }
 }
@@ -916,7 +953,7 @@ function plTick() {
   if (PL.soft) it.pos = Math.min(hi, PL.clock ? PL.clock() : it.pos);
   else if (PL.want === null && !vid.seeking && vid.readyState > 1) it.pos = vid.currentTime;
   if (it.pos >= hi - 0.004 || (!PL.soft && vid.ended)) {
-    if (!loops(it) || PL.free) { plPause(true); return plSeek(hi, hi - frameLen(it) / 2); }
+    if (!loops(it) || PL.free) { plPause(true); return plSeek(hi, lastOf(it, hi)); }
     it.pos = r.a;
     if (PL.soft) softRun(it, r.a); else { PL.want = r.a; plFlush(); if (vid.paused) vid.play().catch(() => {}); }
   }
@@ -928,7 +965,7 @@ function plStep(d) {
   const it = sel; if (!plCan(it) || busy) return;
   plPause();
   const fl = frameLen(it), p = headOf(it);
-  if (it.kind === 'gif') { const at = gifAt(it, p), j = Math.max(0, Math.min(it.info.n - 1, at.i + d)); plSeek(it.info.dur.slice(0, j).reduce((a, b) => a + b, 0) / 1000 + 0.001); }
+  if (it.kind === 'gif') plSeek(it.info.at[Math.max(0, Math.min(it.info.n - 1, gifAt(it, hereOf(it)) + d))] / 1000 + 0.001);
   else {
     // si con el paso anterior no cambió (cuadros de duración desigual) o todavía no llega, se cuenta desde el último pedido
     const f = seenAt(it), go = f !== null && !(d > 0 && f === PL.from) ? f : PL.step === p ? p - fl / 2 : Math.floor(p / fl + 0.01) * fl;
@@ -938,11 +975,10 @@ function plStep(d) {
 }
 
 // ----- respaldo: cuadro a cuadro en el lienzo -----
-const gifAt = (it, s) => { const { dur, n } = it.info; let i = 0, acc = 0; while (i < n - 1 && acc + dur[i] <= s * 1000 + 0.5) acc += dur[i++]; return { i, acc }; };
 async function* softFrames(it, s) {
   if (it.kind === 'gif') {
-    let { i, acc } = gifAt(it, s);
-    for (; i < it.info.n; acc += it.info.dur[i++]) { const { image } = await it.info.dec.decode({ frameIndex: i }); try { yield { canvas: image, timestamp: acc / 1000, duration: it.info.dur[i] / 1000 }; } finally { image.close(); } }
+    // solo hasta el final del trozo: así no se asoma el cuadro que sigue
+    for (let i = gifAt(it, s); i < (PL.free ? it.info.n : gifEdge(it.info, rangeOf(it).b)); i++) { const f = await gifFrame(it, i, 30); try { yield { canvas: f.img, timestamp: it.info.at[i] / 1000, duration: it.info.dur[i] / 1000 }; } finally { f.close(); } }
   } else yield* (await softSink(it)).canvases(s);
 }
 async function softSink(it) {
@@ -958,11 +994,13 @@ function softPaint(it, img) {
   const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.clearRect(0, 0, W, H); x.drawImage(img, 0, 0, W, H);
 }
 async function softShow(it, s) {
-  let f = null;
-  if (it.kind === 'gif') { const at = gifAt(it, s), { image } = await it.info.dec.decode({ frameIndex: at.i }); f = { canvas: image, timestamp: at.acc / 1000, close: () => image.close() }; }
-  else f = await (await softSink(it)).getCanvas(s);
+  if (it.kind === 'gif') {
+    const q = PL.ask, i = gifAt(it, s), f = await gifFrame(it, i);
+    if (PL.it === it && !PL.on && PL.ask === q) { softPaint(it, f.img); PL.ft = it.info.at[i] / 1000; }   // si mientras tanto pidió otro, este ya no va
+    return f.close();
+  }
+  const f = await (await softSink(it)).getCanvas(s);
   if (f && PL.it === it && !PL.on) { softPaint(it, f.canvas); PL.ft = f.timestamp; }
-  if (f && f.close) f.close();
 }
 async function softRun(it, s) {
   const run = ++PL.run, sp = spdOf(it); let at = 0, len = 0, t0 = 0;   // cuadro que se ve, cuánto dura y cuándo le tocaba salir
@@ -980,6 +1018,56 @@ async function softRun(it, s) {
   } catch (e) { if (run === PL.run) { console.warn(e); plPause(); } }
 }
 
+// ----- los cuadros de un GIF -----
+// info.at[i] = milisegundo en que empieza el cuadro i; at[n] = lo que dura todo
+const gifAt = (it, s) => { const { at, n } = it.info; let i = 0; while (i < n - 1 && at[i + 1] <= s * 1000 + 0.5) i++; return i; };   // el cuadro que se ve en el segundo s
+const gifEdge = (I, s) => { let i = 0; while (i < I.n && I.at[i] + I.at[i + 1] <= s * 2000 + 0.01) i++; return i; };   // el borde entre cuadros más cercano
+const gifFit = (I, i) => { let j = i + 1; while (j < I.n && I.at[j + 1] - I.at[i] <= STK.secs * 1000 + 1) j++; return I.at[Math.min(I.n, Math.max(j, i + 2))] / 1000; };   // hasta dónde entra en un sticker
+// El trozo elegido, con la misma forma que el GIF entero: cada modo lo usa sin tener que saber que está cortado. off = su primer cuadro en el original
+function gifCut(I, tr) {
+  const o = gifEdge(I, tr.a), e = gifEdge(I, tr.b); if (!o && e === I.n) return I;
+  const at = I.at.slice(o, e + 1).map(x => x - I.at[o]);
+  return { ...I, off: o, n: e - o, dur: I.dur.slice(o, e), at, total: at[e - o], dec: { decode: q => I.dec.decode({ ...q, frameIndex: q.frameIndex + o }) } };
+}
+// Para volver atrás, un GIF hay que descifrarlo otra vez desde el principio. Con copias de sus cuadros, arrastrar, repetir el trozo y
+// llenar la tira es inmediato. La memoria tiene un tope: si es muy largo se copia uno de cada varios (step), y encima se dibuja el exacto.
+const GC = { it: null, pics: [], step: 1, on: false };
+function gifDrop() { GC.pics.forEach(p => p.close()); Object.assign(GC, { it: null, pics: [], on: false }); }
+async function gifFill(it) {
+  if (GC.it === it || busy) return;
+  gifDrop(); GC.it = it;
+  const { w, h, n, type } = it.info, pics = GC.pics, live = () => GC.pics === pics, step = GC.step = Math.ceil(n * w * h * 4 / ((!phone ? 224 : MEM >= 6 ? 96 : 56) * MiB));
+  if (it.file.size > (phone ? 32 : 160) * MiB) return;
+  let d; GC.on = true;
+  try {
+    d = new ImageDecoder({ data: await it.file.arrayBuffer(), type });   // aparte del que usa el reproductor, para que no se estorben
+    const copy = async i => { const { image } = await d.decode({ frameIndex: i }); try { return await createImageBitmap(image); } finally { image.close(); } };
+    for (let i = 0; i < n && live();) {   // de a varios: esperarlos uno por uno tarda mucho más
+      const some = await Promise.all(Array.from({ length: Math.min(8, Math.ceil((n - i) / step)) }, (_, j) => copy(i + j * step)));
+      if (live()) pics.push(...some); else some.forEach(p => p.close());
+      i += some.length * step;
+    }
+  } catch (e) { console.warn(e); } finally { if (d) d.close(); if (live()) GC.on = false; }
+}
+const gifCopy = (it, i) => (GC.it === it && GC.pics[Math.floor(i / GC.step)]) || null;   // la del cuadro i, o la anterior más cercana
+// Un cuadro para dibujar: la copia si es justo ese; si no, se descifra. hurry = milisegundos que se lo espera antes de conformarse
+// con la copia más cercana (0 = basta con ella)
+async function gifFrame(it, i, hurry = Infinity) {
+  const p = gifCopy(it, i), copy = { img: p, close: () => {} };
+  if (p && (!hurry || i % GC.step === 0)) return copy;
+  const d = it.info.dec.decode({ frameIndex: i }).then(r => r.image), img = p && hurry < Infinity ? await Promise.race([d, new Promise(r => setTimeout(r, hurry))]) : await d;
+  if (img) return { img, close: () => img.close() };
+  d.then(x => x.close(), () => {}); return copy;
+}
+// al mover algo, la copia se ve al instante. Devuelve true si ya no hace falta nada más
+function gifQuick(it) {
+  if (PL.on || PL.want === null) return false;
+  const i = gifAt(it, PL.want), p = gifCopy(it, i), done = !!p && i % GC.step === 0;
+  PL.ft = it.info.at[i] / 1000; if (p) softPaint(it, p);
+  if (done) PL.want = null;
+  return done;
+}
+
 // ----- línea de tiempo -----
 // v0 y v1 = lo que abarca: el archivo entero, o unos segundos si se está viendo de cerca
 const TL = { it: null, v0: 0, v1: 1, near: false, drag: null, key: '', gen: 0, pic: null };
@@ -991,8 +1079,8 @@ function tlGo(c) { const D = lenOf(sel), w = TL.v1 - TL.v0; TL.v0 = Math.max(0, 
 const tlReveal = () => { const p = headOf(sel); if (TL.near && (p < TL.v0 || p > TL.v1)) tlGo(p); };
 $('plNear').addEventListener('click', () => {
   const it = sel, D = lenOf(it), r = rangeOf(it), p = headOf(it), cut = r.b - r.a; TL.near = !TL.near;
-  if (TL.near) {
-    const w = Math.min(D, Math.max(10, Math.min(40, D / 8), cut < 40 ? cut * 1.3 : 0)), fits = cut < w && p >= r.a - 0.1 && p <= r.b + 0.1;
+  if (TL.near) {   // el trozo entero si es corto; si no, una ventana alrededor de la aguja
+    const w = Math.max(10, Math.min(40, D / 8), cut * 1.3 < Math.min(52, D / 2) ? cut * 1.3 : 0), fits = cut < w && p >= r.a - 0.1 && p <= r.b + 0.1;
     TL.v0 = 0; TL.v1 = w; tlGo(fits ? (r.a + r.b) / 2 : p);
   }
   renderPlayer();
@@ -1028,7 +1116,7 @@ $('tl').addEventListener('pointerdown', e => {
   if (!TL.drag.wait) tlStart();
 });
 function tlStart() {
-  const d = TL.drag; d.wait = false; d.resume = PL.on && d.mode === 'p';
+  const d = TL.drag; d.wait = false; d.resume = PL.on && (d.mode === 'p' || sel.kind === 'gif');
   $('tl').classList.add('drag'); plPause(true); (d.h || $('tlPos')).focus({ preventScroll: true });
   tlMove(); if (TL.near) requestAnimationFrame(tlPan);
 }
@@ -1052,7 +1140,10 @@ const tlEnd = e => {
   const d = TL.drag; if (!d) return;
   if (d.wait) { if (e.type !== 'pointerup') { TL.drag = null; return; } tlStart(); }
   TL.drag = null; $('tl').classList.remove('drag');
-  if (d.mode !== 'p') { render(); trimLater(); } else if (d.resume) plPlay(); else if (oneOf(sel)) render();
+  if (d.mode !== 'p') { render(); trimLater(); }
+  // un GIF que andaba sigue andando con el trozo nuevo: si se movió el fin, desde un poco antes, para ver cómo empalma
+  if (d.resume) { if (d.mode !== 'p') { const { a, b } = sel.trim; sel.pos = d.mode === 'a' ? a : Math.max(a, b - 1.5); } plPlay(); }
+  else if (d.mode === 'p' && oneOf(sel)) render();
 };
 $('tl').addEventListener('pointerup', tlEnd); $('tl').addEventListener('pointercancel', tlEnd);
 $('tl').addEventListener('keydown', e => {
@@ -1062,9 +1153,11 @@ $('tl').addEventListener('keydown', e => {
   if (!dir && end === undefined) return;
   e.preventDefault(); plPause(true);
   const big = e.shiftKey || e.key.startsWith('Page'), st = dir * (big ? 1 : it.kind === 'audio' ? 0.1 : frameLen(it)), r = rangeOf(it), D = lenOf(it);
-  if (id === 'tlA') { setTrim(dir ? r.a + st : end ? r.b : 0, r.b, 'a'); seeA(); }
-  else if (id === 'tlB') { setTrim(r.a, dir ? r.b + st : end ? D : r.a, 'b'); seeB(); }
-  else if (!dir) plSeek(end ? r.b : r.a, end ? r.b - frameLen(it) / 2 : r.a);
+  // en un GIF, cada paso es al menos un cuadro (pueden durar distinto)
+  const go = s => { if (it.kind !== 'gif') return s + st; const { at, n } = it.info, i = gifEdge(it.info, s), j = big ? gifEdge(it.info, s + st) : i; return at[Math.max(0, Math.min(n, j === i ? i + dir : j))] / 1000; };
+  if (id === 'tlA') { setTrim(dir ? go(r.a) : end ? r.b : 0, r.b, 'a'); seeA(); }
+  else if (id === 'tlB') { setTrim(r.a, dir ? go(r.b) : end ? D : r.a, 'b'); seeB(); }
+  else if (!dir) plSeek(end ? r.b : r.a, end ? lastOf(it, r.b) : r.a);
   else if (big || it.kind === 'audio') plSeek(headOf(it) + st); else plStep(dir);
   tlReveal();
 });
@@ -1075,7 +1168,7 @@ $('tlMap').addEventListener('pointermove', e => { if ($('tlMap').hasPointerCaptu
 $('plPlay').addEventListener('click', plToggle);
 $('plPrev').addEventListener('click', () => plStep(-1)); $('plNext').addEventListener('click', () => plStep(1));
 $('plSnd').addEventListener('click', () => { PL.mute = !PL.mute; renderPlayer(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) plPause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { PL.back = PL.on && PL.it.kind === 'gif'; plPause(); } else if (PL.back) { PL.back = false; if (PL.it && PL.it === sel) plPlay(); } });
 $('cmpVideo').addEventListener('play', () => plPause());
 
 // ----- la tira: cuadros del video, o la onda si es audio -----
@@ -1092,7 +1185,7 @@ function drawStrip() {
   if (whole && it.strip && it.strip.key === key) return;
   stripT = setTimeout(async () => {
     try {
-      if (!await (it.kind === 'audio' ? waveStrip : filmStrip)(it, g, cv, k)) return;
+      if (!await (it.kind === 'audio' ? waveStrip : filmStrip)(it, g, cv, k)) { if (g === TL.gen) TL.key = ''; return; }   // quedó a medias: la próxima vez se hace de nuevo
       const c = new OffscreenCanvas(W, H); c.getContext('2d').drawImage(cv, 0, 0);
       TL.pic = { key, v0: TL.v0, v1: TL.v1, cv: c }; if (whole) it.strip = TL.pic;
     } catch (e) { console.warn(e); }
@@ -1102,10 +1195,20 @@ async function filmStrip(it, g, cv, k) {
   const x = cv.getContext('2d'), H = cv.height, n = Math.max(2, Math.round(cv.width / Math.max(46 * k, Math.min(96 * k, H * it.info.w / it.info.h * 0.72)))), cw = cv.width / n, step = (TL.v1 - TL.v0) / n;
   const at = Array.from({ length: n }, (_, i) => TL.v0 + (i + 0.5) * step);
   if (it.kind === 'gif') {
-    for (let i = 0; i < n; i++) {
-      const { image } = await it.info.dec.decode({ frameIndex: gifAt(it, at[i]).i }), q = Math.max(cw / image.displayWidth, H / image.displayHeight), w = image.displayWidth * q, h = image.displayHeight * q;
-      if (g === TL.gen) { x.save(); x.beginPath(); x.rect(i * cw, 0, cw, H); x.clip(); x.clearRect(i * cw, 0, cw, H); x.drawImage(image, i * cw + (cw - w) / 2, (H - h) / 2, w, h); x.restore(); }
-      image.close(); if (g !== TL.gen) return false;
+    // si hay pocos cuadros, cada uno ocupa en la tira lo que dura: así los extremos caen justo entre dos
+    const E = it.info.at, i0 = gifAt(it, TL.v0), i1 = gifAt(it, lastOf(it, TL.v1)), px = i => (E[i] / 1000 - TL.v0) / (TL.v1 - TL.v0) * cv.width, cells = [];
+    if (i1 - i0 < n) for (let i = i0; i <= i1; i++) { const x0 = px(i), w = px(i + 1) - x0, m = Math.max(1, Math.round(w / cw)); for (let j = 0; j < m; j++) cells.push([i, x0 + w * j / m, w / m]); }
+    else at.forEach((s, j) => cells.push([gifAt(it, s), j * cw, cw]));
+    gifFill(it);
+    for (const [i, x0, w0] of cells) {
+      while (GC.it === it && GC.on && !gifCopy(it, i)) await new Promise(r => setTimeout(r, 15));   // se llena a medida que llegan las copias
+      if (g !== TL.gen || busy) return false;
+      const f = await gifFrame(it, i, 0), p = f.img;
+      try {
+        if (g !== TL.gen) return false;
+        const pw = p.displayWidth || p.width, ph = p.displayHeight || p.height, q = Math.max(w0 / pw, H / ph), w = pw * q, h = ph * q;
+        x.save(); x.beginPath(); x.rect(x0, 0, w0, H); x.clip(); x.clearRect(x0, 0, w0, H); x.drawImage(p, x0 + (w0 - w) / 2, (H - h) / 2, w, h); x.restore();
+      } finally { f.close(); }
     }
     return true;
   }
@@ -1474,7 +1577,7 @@ async function runAudio(it, sink) {
 // ---------- GIF ----------
 async function gifOpen(f) {
   const data = await f.arrayBuffer(), webp = await isAnimWebp(f);
-  const dc = new ImageDecoder({ data, type: webp ? 'image/webp' : 'image/gif' });
+  const type = webp ? 'image/webp' : 'image/gif', dc = new ImageDecoder({ data, type });
   await dc.tracks.ready; await dc.completed;
   const n = dc.tracks.selectedTrack.frameCount;
   const dur = [];
@@ -1488,7 +1591,8 @@ async function gifOpen(f) {
     if (i < 3 && !alpha) { pc.clearRect(0, 0, 64, 64); pc.drawImage(image, 0, 0, 64, 64); const px = pc.getImageData(0, 0, 64, 64).data; for (let p = 3; p < px.length; p += 4) if (px[p] < 128) { alpha = true; break; } }
     image.close();
   }
-  return { dec: dc, n, dur, w, h, alpha, total: dur.reduce((a, b) => a + b, 0) };
+  const at = [0]; for (const d of dur) at.push(at[at.length - 1] + d);
+  return { dec: dc, type, n, dur, at, w, h, alpha, total: at[n] };
 }
 // Fuente de cuadros para el motor de GIF
 const gifSrcFromDecoder = (info, crop, spd = 1) => ({
@@ -1596,7 +1700,7 @@ async function runGif(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
   let src, fromVideo = it.kind === 'video';
   if (fromVideo) { phase(T('readingFrames')); src = await gifSrcFromVideo(it, p => prog(it, p * 0.2, el(), '—')); }
-  else src = gifSrcFromDecoder(it.info, it.crop, ctxOf(it).spd);
+  else { const X = ctxOf(it); src = gifSrcFromDecoder(X.info, X.crop, X.spd); }
   let base0 = fromVideo ? 0.2 : 0;
   const noBg = jobOf(it) === 'gifbg';
   if (noBg) { src = hasSel(it) ? await gifSrcSelected(src, it, p => prog(it, p * 0.5, el(), '—'), fillColor(), keyOfGif(it)) : await gifSrcMasked(src, p => prog(it, p * 0.5, el(), '—')); base0 = 0.5; }
@@ -1681,11 +1785,11 @@ function planOf(it, P, warn) {
     return;
   }
   if (job === 'stk') {
-    const anim = stkAnimated(it), o = stkOpt(), secs = it.kind === 'video' ? Math.min(X.dur, STK.secs) : it.kind === 'gif' ? Math.min(it.info.total / 1000, STK.secs) : 0;
+    const anim = stkAnimated(it), o = stkOpt(), secs = anim ? Math.min(X.dur, STK.secs) : 0;
     P.l = T('stkPlanLbl'); P.s = T(anim ? 'stkAnimT' : 'stkStillT');
     P.d.push(esc(T(anim ? 'stkPlanAnim' : 'stkPlanStill', { d: dec(secs.toFixed(1)) })), hasSel(it) ? esc(T('selUsed')) : '');
-    if (anim && (it.kind === 'video' ? X.dur : it.info.total / 1000) > STK.secs + 0.05) warn(T('stkCutPlan'));
-    if (anim && (o.bg !== 'no' || hasSel(it))) warn(T('stkBgSlow', { n: it.kind === 'gif' ? Math.min(it.info.n, Math.round(it.info.n * Math.min(1, STK.secs * 1000 / it.info.total))) : Math.round(secs * (phone ? Math.min(STK_Q[o.q].fps, 10) : STK_Q[o.q].fps)) }));
+    if (anim && X.dur > STK.secs + 0.05) warn(T('stkCutPlan'));
+    if (anim && (o.bg !== 'no' || hasSel(it))) { const n = Math.round(it.kind === 'gif' ? X.info.n * secs / X.dur : secs * (phone ? Math.min(STK_Q[o.q].fps, 10) : STK_Q[o.q].fps)); warn(T(n > 24 ? 'stkBgSlow' : 'gifBgSlow', { n })); }
     canWebp().then(ok => { if (!ok && sel === it) { const w = $('pWarn'); w.textContent = T('stkNoWebp'); w.className = 'note alert bad'; } });
     return;
   }
@@ -1699,7 +1803,7 @@ function planOf(it, P, warn) {
   }
   if (job === 'gconv') {
     P.l = T('convLbl'); P.s = arrow('GIF', opt.cv.gif);
-    P.d.push(esc(T('planGifVideo', { w: evenDown(X.w), h: evenDown(X.h), n: it.info.n })));
+    P.d.push(esc(T('planGifVideo', { w: evenDown(X.w), h: evenDown(X.h), n: X.info.n })));
     return;
   }
   if (job === 'iconv' || job === 'iedit') {
@@ -1708,10 +1812,10 @@ function planOf(it, P, warn) {
     else { P.l = T('convLbl'); P.s = arrow(it.kind === 'gif' ? 'GIF' : it.info.fmt || T('kindImg'), k); }
     P.d.push(esc(k === 'ico' ? T('planIco') : k === 'pdf' ? (pdfOn() ? T('planPdfOne', { n: items.filter(x => x.kind === 'img' && !broken(x)).length }) : T('planPdf')) : job === 'iedit' ? k.toUpperCase() : T('planImg', { w: Math.round(W), h: Math.round(H) })));
     if (it.info.alpha && ['jpg', 'bmp', 'pdf'].includes(k)) warn(T('alphaLost'));
-    if (it.kind === 'gif') warn(T('gifFirstNote'));
+    if (it.kind === 'gif' && it.info.n > 1) warn(T('gifFirstNote'));
     return;
   }
-  if (job === 'gedit') { P.l = T('resultLbl'); P.s = dim(X.w, X.h); P.d.push(esc(T('planGifEdit', { n: it.info.n }))); return; }
+  if (job === 'gedit') { P.l = T('resultLbl'); P.s = dim(X.w, X.h) + (X.trimmed ? ' · ' + secsT(X.dur / X.spd) : ''); P.d.push(esc(T('planGifEdit', { n: X.info.n }))); return; }
   if (job === 'frames') {
     const m = $('frMode').value, v = { w: X.w, h: X.h };
     P.l = T(m === 'one' ? 'frLblOne' : 'willSave');
@@ -1720,11 +1824,11 @@ function planOf(it, P, warn) {
     return;
   }
   if (job === 'vup' || job === 'gifup') {
-    const L = mvUp(it), n = job === 'vup' ? Math.round(X.dur * L.fps) : it.info.n;
+    const L = mvUp(it), n = job === 'vup' ? Math.round(X.dur * L.fps) : X.info.n;
     P.l = T('resultLbl'); P.s = `${L.ow}×${L.oh}`;
     P.d.push(esc(T('planMvUp', { w: Math.round(X.w), h: Math.round(X.h), s: L.sc, n })), L.k < 1 ? esc(T('mvUpReduced', { w: L.w, h: L.h })) : '');
     if (L.ow <= X.w * 1.1) warn(T('mvUpAlreadyBig'));
-    warn(T(n <= 24 ? 'mvUpFew' : it.kind === 'gif' ? 'mvUpMins' : n > 300 ? 'mvUpSlowLong' : 'mvUpSlow', { n }), it.kind !== 'gif' && n > 300);
+    warn(T(n <= 24 ? 'mvUpFew' : n > 300 ? 'mvUpSlowLong' : 'mvUpSlow', { n }), n > 300);
     return;
   }
   if (job === 'bg') {
@@ -1775,7 +1879,7 @@ function planOf(it, P, warn) {
     const cap = it.kind === 'gif' ? gifCap({ w: X.w, h: X.h }) : 1;
     P.d.push(orig + ', ' + dim(X.w, X.h), cap < 1 ? esc(T('atMost', { w: Math.round(X.w * cap), h: Math.round(X.h * cap) })) : '');
     if (P.p >= 0.95) { if (job === 'img') P.p = null; else warn(T('alreadySmall'), true); }   // una imagen igual baja de peso aunque ya esté por debajo del máximo
-    if (job === 'gifbg') { if (hasSel(it)) P.d.push(esc(T('selUsed'))); warn(T('gifBgSlow', { n: it.info.n })); }
+    if (job === 'gifbg') { if (hasSel(it)) P.d.push(esc(T('selUsed'))); warn(T('gifBgSlow', { n: X.info.n }) + (X.info.n > 24 ? ' ' + T('cutTip') : '')); }
   }
   if (it.kind !== 'img' && tb < 60 * KiB) warn(T('tooLowGif'), true);
 }
@@ -2026,7 +2130,7 @@ function renderStage() {
   show('stage', on);
   if (on) {
     $('cropStage').style.setProperty('--ar', isStk(it) && src ? 1 : (it.info.w / it.info.h).toFixed(4));
-    $('cropStage').classList.toggle('on', crop); $('cropStage').classList.toggle('can', it.kind === 'video' && !crop && !busy);
+    $('cropStage').classList.toggle('on', crop); $('cropStage').classList.toggle('can', plCan(it) && !(isStk(it) && src) && !crop && !busy);
     show('prevImg', !!src); show('cropCv', !src); show('cropRect', crop || (!!it.crop && cropOK(it) && !(isStk(it) && src)));
     if (src && $('prevImg').getAttribute('src') !== src) $('prevImg').src = src;
     placeCropRect();
@@ -2048,8 +2152,10 @@ const stageKey = it => it.id + '|' + (it.kind === 'video' ? posOf(it) : 0);
 async function drawStage() {
   const it = sel;
   if (!stageOK(it) || stagePic(it)) { stageSig = ''; return; }
-  if (it.kind === 'gif') {   // al recortar, el GIF se mueve en el lienzo: así se puede pausar
-    stageSig = ''; if (PL.it !== it && !busy) { if (it.pos === undefined && SMOOTH === 'smooth') plPlay(); else plSeek(it.pos ?? 0); }
+  // elegir un momento: se tiene que ver justo el cuadro que se va a guardar
+  if (oneOf(it) && PL.it === it && !PL.on && !busy) plSeek(posOf(it));
+  if (it.kind === 'gif') {   // con las herramientas abiertas, el GIF se mueve en el lienzo: así se puede pausar y cortar
+    stageSig = ''; if (PL.it !== it && !busy) { if (it.pos === undefined && SMOOTH === 'smooth' && !oneOf(it)) plPlay(); else plSeek(posOf(it)); }
     return;
   }
   const sig = stageKey(it);
@@ -2069,10 +2175,11 @@ async function drawStage() {
     softPaint(it, img); stageSig = sig;
   } catch (e) { console.warn(e); }
 }
-// tocar el video (o el botón grande) lo reproduce o lo pausa
+// tocar el video o el GIF (o el botón grande) lo reproduce o lo pausa
 $('cropStage').addEventListener('click', () => {
-  if (!sel || sel.kind !== 'video' || !shown('stage') || stagePic(sel) || cropping()) return;
-  const first = sel.pos === undefined; plToggle(); if (first) seeStage();
+  if (!shown('stage') || !plCan(sel) || (isStk(sel) && !plOn(sel)) || cropping()) return;
+  const gif = sel.kind === 'gif', first = !plOn(sel) || (gif ? !sel.held : sel.pos === undefined); if (gif) sel.held = true;   // el GIF pasa de verse como imagen a tener sus controles
+  plToggle(); if (first) seeStage();
 });
 $('cropToggle').addEventListener('click', () => { openTool(cropOpen() ? '' : 'cropBody'); if (cropOpen()) seeStage(); });
 $('cropReset').addEventListener('click', () => { if (!sel || busy) return; sel.crop = null; cropAsp = 0; commitCrop(); });
@@ -2143,7 +2250,8 @@ async function detectBorders(it) {
   const W = it.info.w, H = it.info.h, k = Math.min(1, 320 / W), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
   const shots = [];
   if (it.kind === 'gif') {
-    for (const i of [0, Math.floor(it.info.n / 2)]) { const { image } = await it.info.dec.decode({ frameIndex: i }); const c = new OffscreenCanvas(w, h); c.getContext('2d').drawImage(image, 0, 0, w, h); image.close(); shots.push(c); }
+    const I = ctxOf(it).info;
+    for (const i of [0, I.n >> 1]) { const { image } = await I.dec.decode({ frameIndex: i }); const c = new OffscreenCanvas(w, h); c.getContext('2d').drawImage(image, 0, 0, w, h); image.close(); shots.push(c); }
   } else {
     const input = mkInput(it.file);
     try {
@@ -2588,7 +2696,7 @@ async function runVideoUp(it, sink) {
 }
 async function runGifUp(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
-  const L = mvUp(it), ai = await loadAI(), base = gifSrcFromDecoder(it.info, it.crop, 1), name = baseName(it.file.name) + T('sufUp', { s: L.sc }) + '.gif';
+  const X = ctxOf(it), L = mvUp(it), ai = await loadAI(), base = gifSrcFromDecoder(X.info, X.crop, 1), name = baseName(it.file.name) + T('sufUp', { s: L.sc }) + '.gif';
   await ai.upModel(p => phase(p < 1 ? T('aiDownloading', { p: Math.round(p * 100) }) : T('mvUpWorking')));
   const fc = new OffscreenCanvas(L.w, L.h), fx = fc.getContext('2d'), frames = [];
   let src;
@@ -2616,7 +2724,7 @@ async function runImg(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
   const X = ctxOf(it), job = jobOf(it), base = baseName(it.file.name);
   // para la IA sin recorte se usa la imagen tal cual (una copia menos en memoria)
-  let src = (job === 'bg' || job === 'up') && it.kind === 'img' && !X.crop ? it.info.bmp : cropCanvas(it.kind === 'gif' ? await gifFirstFrame(it) : it.info.bmp, X), w = X.w, h = X.h, blob, name, type, note;
+  let src = (job === 'bg' || job === 'up') && it.kind === 'img' && !X.crop ? it.info.bmp : cropCanvas(it.kind === 'gif' ? await gifStill(it) : it.info.bmp, X), w = X.w, h = X.h, blob, name, type, note;
   if (job === 'iconv' || job === 'iedit') {
     phase(T('imgWorking'));
     const k = job === 'iedit' ? editFmt(it) : opt.cv[it.kind];
@@ -2624,7 +2732,7 @@ async function runImg(it, sink) {
     prog(it, 0.2, el(), '—');
     blob = await encodeImage(src, k, it.info.alpha);
     type = IMG_MIME[k]; name = job === 'iedit' ? convName(it, k, T('sufEdited')) : convName(it, k);
-    note = T(job === 'iedit' ? 'editImgNote' : 'convImgNote', { f: k.toUpperCase(), w: src.width, h: src.height, d: t(el()) }) + (k === 'ico' ? ' ' + T('icoNote') : '') + (it.kind === 'gif' ? ' ' + T('gifFirstNote') : '');
+    note = T(job === 'iedit' ? 'editImgNote' : 'convImgNote', { f: k.toUpperCase(), w: src.width, h: src.height, d: t(el()) }) + (k === 'ico' ? ' ' + T('icoNote') : '');
   } else if (job === 'img') {
     phase(T('imgWorking'));
     const tb = targetBytes(it), r = await imgCompress(src, w, h, tb, $('imgFmt').value, p => prog(it, p, el(), '—'));
@@ -2821,15 +2929,16 @@ async function gifSrcSelected(base, it, onProg, fill, keyOf) {
   const ai = await loadAI();
   await ai.samReady(p => phase(p < 1 ? T('selDl', { p: Math.round(p * 100) }) : T('selWorking')));
   const k = Math.min(1, 640 / Math.max(base.w, base.h)), W = Math.max(2, Math.round(base.w * k)), H = Math.max(2, Math.round(base.h * k));
-  const tf = selTf(it, it.kind === 'gif' ? it.crop : ctxOf(it).crop, W, H), n = base.n, frames = new Array(n);
-  const keys = selKeys(it);
-  let first = -1; for (let i = 0; i < n; i++) if (keyOf(i) !== null) { first = i; break; }
-  if (first < 0) {   // lo marcado quedó fuera del recorte: se usa en el cuadro más cercano
-    let bd = Infinity; for (let i = 0; i < n; i++) { const d = Math.abs(keyOf.t(i) - keys[0]); if (d < bd) { bd = d; first = i; } }
-    const k0 = keys[0], orig = keyOf, fi = first; keyOf = i => i === fi ? k0 : orig(i); keyOf.t = orig.t;
-  }
-  const nearKey = i => { const kk = keyOf(i); if (kk !== null) return kk; let best = keys[0], bd = Infinity; for (const x of keys) { const d = Math.abs(x - (it.kind === 'gif' ? i : keyOf.t(i))); if (d < bd) { bd = d; best = x; } } return best; };
+  const crop = ctxOf(it).crop, tf = selTf(it, crop, W, H), n = base.n, frames = new Array(n);
+  const keys = selKeys(it), nearKey = i => keyOf(i) ?? keys.reduce((a, b) => Math.abs(b - keyOf.t(i)) < Math.abs(a - keyOf.t(i)) ? b : a);
   const c = new OffscreenCanvas(W, H), cx = c.getContext('2d', { willReadFrequently: true });
+  let first = -1, lead = null; for (let i = 0; i < n; i++) if (keyOf(i) !== null) { first = i; break; }
+  if (first < 0) {   // lo marcado quedó fuera del trozo: se busca la pieza en su cuadro, y el extremo más cercano la sigue desde ahí
+    const gap = i => Math.abs(nearKey(i) - keyOf.t(i)); first = gap(0) <= gap(n - 1) ? 0 : n - 1;
+    const k0 = nearKey(first), F = await selFrame(it, k0), q = F.width / it.info.w, r = crop || { x: 0, y: 0, w: it.info.w, h: it.info.h };
+    cx.clearRect(0, 0, W, H); cx.drawImage(F, r.x * q, r.y * q, r.w * q, r.h * q, 0, 0, W, H);
+    lead = await selCompute(ai, await ai.samEmbed(c, W, H), c, W, H, it.sel.marks[k0], tf);
+  }
   let done = 0;
   const one = async (i, st) => {
     if (cancelled) throw new Error('cancelado');
@@ -2845,7 +2954,7 @@ async function gifSrcSelected(base, it, onProg, fill, keyOf) {
   };
   try {
     // desde el primer cuadro marcado hacia adelante, y después hacia atrás
-    let st = null, firstSt = null;
+    let st = lead, firstSt = null;
     for (let i = first; i < n; i++) { st = await one(i, st); if (i === first) firstSt = st; }
     st = firstSt; for (let i = first - 1; i >= 0; i--) st = await one(i, st);
   } catch (e) { frames.forEach(f => f && f.close()); throw e; }
@@ -2855,7 +2964,7 @@ async function gifSrcSelected(base, it, onProg, fill, keyOf) {
 // ---- el editor ----
 const selOpen = () => !$('selBody').classList.contains('hidden');
 function selKeyRange(it) {
-  if (it.kind === 'gif') return { min: 0, max: it.info.n - 1, step: 1 };
+  if (it.kind === 'gif') { const I = ctxOf(it).info, o = I.off || 0; return { min: o, max: o + I.n - 1, step: 1 }; }
   if (it.kind === 'video') { const X = ctxOf(it); return { min: Math.round(X.a * 1000), max: Math.round(Math.min(X.b, X.a + (jobOf(it) === 'stk' ? STK.secs : 1e9)) * 1000), step: 40 }; }
   return { min: 0, max: 0, step: 1 };
 }
@@ -2997,7 +3106,7 @@ $('selClear').addEventListener('click', () => {
   selClose();
 });
 $('selDone').addEventListener('click', () => { selClose(); goTo('selbox', 'nearest'); });
-const keyOfGif = it => { const f = i => it.sel.marks[i] && it.sel.marks[i].length ? i : null; f.t = i => i; return f; };
+const keyOfGif = it => { const o = ctxOf(it).info.off || 0, f = i => it.sel.marks[i + o] && it.sel.marks[i + o].length ? i + o : null; f.t = i => i + o; return f; };
 const keyOfVideo = (it, a, fps) => { const keys = selKeys(it), f = i => { const t = (a + i / fps) * 1000, k = keys.find(x => Math.abs(x - t) <= 500 / fps); return k === undefined ? null : k; }; f.t = i => (a + i / fps) * 1000; return f; };
 
 // ---------- stickers de WhatsApp ----------
@@ -3116,7 +3225,7 @@ async function runSticker(it) {
   let blob, note, tray;
   if (!anim) {
     phase(T('stkWorking'));
-    let src = cropCanvas(it.kind === 'gif' ? await gifFirstFrame(it) : it.info.bmp, X), w = X.w, h = X.h;
+    let src = cropCanvas(it.kind === 'gif' ? await gifStill(it) : it.info.bmp, X), w = X.w, h = X.h;
     if (hasSel(it)) {
       const ai = await loadAI();
       const k = Math.min(1, 1024 / Math.max(w, h)); if (k < 1) { w = Math.round(w * k); h = Math.round(h * k); src = shrink(src, w, h); }
@@ -3139,11 +3248,11 @@ async function runSticker(it) {
     let src;
     const vfps = phone && !(aiTier && aiTier.fast) ? Math.min(qs.fps, 10) : qs.fps;
     if (it.kind === 'video') { phase(T('readingFrames')); src = await stkVideoSrc(it, vfps, p => prog(it, p * 0.15, el(), '—')); }
-    else src = gifSrcFromDecoder(it.info, X.crop);
+    else src = gifSrcFromDecoder(X.info, X.crop);
     try {
-      // GIF largo: solo los primeros 10 s
-      let n = src.n, acc = 0; for (let i = 0; i < src.n; i++) { acc += src.dur[i]; if (acc > STK.secs * 1000 + 1) { n = Math.max(1, i); break; } }
-      const cut = src.cut || n < src.n;
+      // más de 10 s: se corta justo ahí (el último cuadro dura lo que quede)
+      let n = src.n, acc = 0, cut = src.cut;
+      for (let i = 0; i < src.n; acc += src.dur[i++]) if (acc + src.dur[i] > STK.secs * 1000 + 1) { cut = true; n = i + (STK.secs * 1000 - acc >= 20 ? 1 : 0); src.dur[i] = STK.secs * 1000 - acc; break; }
       const useAI = hasSel(it) || o.bg !== 'no';
       if (hasSel(it)) src = await gifSrcSelected({ ...src, n }, it, p => prog(it, 0.15 + p * 0.45, el(), '—'), null, it.kind === 'gif' ? keyOfGif(it) : keyOfVideo(it, X.a, vfps));
       else if (o.bg !== 'no') { src = await gifSrcMasked({ ...src, n }, p => prog(it, 0.15 + p * 0.45, el(), '—'), o.bg, null); }
@@ -3446,7 +3555,7 @@ async function runConv(it, sink) {
 // GIF a video (MP4 o WebM): pesa mucho menos y se ve igual
 async function runGifVideo(it, sink) {
   const t0 = performance.now(), el = () => (performance.now() - t0) / 1000;
-  const info = it.info, F = VFMT[opt.cv.gif], W = evenDown(info.w), H = evenDown(info.h), name = convName(it, F.ext);
+  const info = ctxOf(it).info, F = VFMT[opt.cv.gif], W = evenDown(info.w), H = evenDown(info.h), name = convName(it, F.ext);
   let codec = F.v;
   try { if (!await M.canEncodeVideo(codec, { width: W, height: H })) codec = await M.getFirstEncodableVideoCodec(F.make(false).getSupportedVideoCodecs(), { width: W, height: H }); } catch (e) {}
   if (!codec) throw new Error(T('cantConvert'));
@@ -3553,8 +3662,9 @@ async function encodeImage(c, k, alpha) {
 }
 // Al recortar o girar una imagen se guarda en su mismo formato (HEIC, TIFF y otros raros pasan a JPG, o PNG si tienen transparencia)
 const editFmt = it => { const f = (it.info.fmt || '').toLowerCase(); return f === 'jpg' || f === 'png' || f === 'webp' ? f : f === 'avif' && canAvif ? 'avif' : it.info.alpha ? 'png' : 'jpg'; };
-async function gifFirstFrame(it) {
-  const { image } = await it.info.dec.decode({ frameIndex: 0 });
+// de un GIF, el cuadro elegido (o el primero)
+async function gifStill(it) {
+  const { image } = await it.info.dec.decode({ frameIndex: gifAt(it, ctxOf(it).a) });
   const c = new OffscreenCanvas(it.info.w, it.info.h); c.getContext('2d').drawImage(image, 0, 0); image.close();
   return c;
 }

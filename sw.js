@@ -1,6 +1,6 @@
 // Primero intenta internet (así siempre llega la última versión); si no hay señal, usa lo guardado.
 // Al publicar: el número de versión va igual aquí y en index.html (?v=…).
-const CACHE = 'compresor', V = '?v=5.0.0';
+const CACHE = 'compresor', V = '?v=5.1.0';
 const BASE = ['./', './index.html', './estilo.css' + V, './i18n.js' + V, './app.js' + V, './ai.js' + V, './mediabunny.js', './gifenc.js', './manifest.json',
   './fuentes/Fredoka.woff2', './fuentes/Nunito.woff2', './marca/oso.webp', './marca/letras.webp', './marca/cara.webp',
   './favicon.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];

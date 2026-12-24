@@ -24,7 +24,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fuentes/Fredoka.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fuentes/Nunito.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="estilo.css?v=5.0.0">
+<link rel="stylesheet" href="estilo.css?v=5.1.0">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Kuma","url":"https://pancracio38.github.io/compresor/","image":"https://pancracio38.github.io/compresor/icon-512.png","applicationCategory":"MultimediaApplication","operatingSystem":"Chrome, Edge","offers":{"@type":"Offer","price":"0"},"description":"Comprime, convierte, recorta y mejora videos, fotos, GIFs y audio en tu propio dispositivo, sin subirlos y sin límite de tamaño."}</script>
 </head>
 <body>
@@ -100,25 +100,31 @@
 </div>
 <p id="readerr" class="warn hidden"></p>
 
-<div id="stage" class="hidden"><div id="cropStage"><canvas id="cropCv" width="640" height="360"></canvas><img id="prevImg" class="hidden" alt=""><div id="cropRect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div></div>
+<div id="stage" class="hidden"><div id="cropStage"><canvas id="cropCv" width="640" height="360"></canvas><video id="vid" playsinline preload="auto" disablepictureinpicture disableremoteplayback></video><img id="prevImg" class="hidden" alt=""><div id="cropRect"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><button id="bigPlay" class="hidden"></button></div></div>
+<div id="player" class="hidden">
+<div class="plbar"><button class="pb main" id="plPlay"></button><p class="ptime"><b id="plNow">0:00,00</b> <span id="plTot"></span></p><button class="pb" id="plPrev"></button><button class="pb" id="plNext"></button><button class="pb" id="plNear"></button><button class="pb" id="plSnd"></button></div>
+<div id="tl"><div class="tlbox"><canvas id="tlCv" width="600" height="60"></canvas><i class="l"></i><i class="r"></i></div><div id="tlSel"></div>
+<div class="th" id="tlA" role="slider" tabindex="0" data-ta="start"></div><div class="th" id="tlB" role="slider" tabindex="0" data-ta="end"></div><div id="tlPos" role="slider" tabindex="0" data-ta="plPos"></div><span id="tlTip" aria-hidden="true"></span></div>
+<div id="tlMap" class="hidden" aria-hidden="true"><i></i></div>
+</div>
 
 <div id="trimbox" class="tool hidden">
-<div class="toolrow"><h3 id="trimTitle">Cortar un trozo</h3><button class="i" data-src="trimHelp" data-ta="info"></button><button class="mini" id="trimToggle" aria-expanded="false" aria-controls="trimBody"></button></div>
+<div class="toolrow"><h3 id="trimTitle">Cortar un trozo</h3><button class="i" data-src="trimHelp" data-ta="info"></button><span class="val" id="trimLen"></span><button class="mini" id="trimToggle" aria-expanded="false" aria-controls="trimBody"></button></div>
 <p id="trimHelp" hidden></p>
 <div id="trimBody" class="hidden">
-<div class="frames">
-<figure><canvas id="fa" width="320" height="180"></canvas><figcaption><label for="ta" data-t="start">Inicio</label><input id="ta" inputmode="decimal"></figcaption></figure>
-<figure><canvas id="fb" width="320" height="180"></canvas><figcaption><label for="tb" data-t="end">Fin</label><input id="tb" inputmode="decimal"></figcaption></figure>
+<div class="cuts">
+<div class="mk"><label for="ta" id="taL">Inicio</label><input id="ta" inputmode="decimal" autocomplete="off"><button class="mini" id="cutA" data-t="cutA">Empieza aquí</button></div>
+<div class="mk"><label for="tb" data-t="end">Fin</label><input id="tb" inputmode="decimal" autocomplete="off"><button class="mini" id="cutB" data-t="cutB">Termina aquí</button></div>
 </div>
-<div class="range2"><div class="track"></div><div class="fillr" id="trimFill"></div>
-<input type="range" id="ra" min="0" value="0" data-ta="start"><input type="range" id="rb" min="0" value="0" data-ta="end"></div>
-<div class="toolfoot"><span class="val" id="trimLen"></span><button class="mini" id="trimAll" data-t="trimAll">Usar todo</button></div>
+<div class="toolfoot"><button class="mini ghostx" id="trimAll" data-t="trimAll">Usar todo</button></div>
 </div>
 </div>
 
 <div id="cropbox" class="tool hidden">
-<div class="toolrow"><h3 data-t="cropTitle">Recortar zona</h3><button class="i" data-i="i_crop" data-ta="info"></button><span class="val" id="cropSum"></span><button class="mini" id="cropToggle" aria-expanded="false" aria-controls="cropBody"></button></div>
+<div class="toolrow"><h3 data-t="cropTitle">Recortar zona</h3><button class="i" data-src="cropHelp" data-ta="info"></button><span class="val" id="cropSum"></span><button class="mini" id="cropToggle" aria-expanded="false" aria-controls="cropBody"></button></div>
+<p id="cropHelp" hidden></p>
 <div id="cropBody" class="hidden">
+<p class="note" id="cropAll"></p>
 <div class="seg fit" id="cropAsp" role="group" data-ta="cropTitle"></div>
 <div class="toolfoot"><button class="mini" id="cropAuto" data-t="cropAuto">Quitar bordes negros</button><button class="mini ghostx" id="cropReset" data-t="cropReset">Quitar el recorte</button></div>
 </div>
@@ -317,7 +323,7 @@
 </main>
 
 <footer>
-<p>Kuma <span id="ver">5.0.0</span> <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema</a> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
+<p>Kuma <span id="ver">5.1.0</span> <a href="https://github.com/Pancracio38/compresor/issues/new" target="_blank" rel="noopener" data-t="report">Reportar un problema</a> <a href="https://github.com/Pancracio38/compresor" target="_blank" rel="noopener" data-t="source">Código fuente</a></p>
 <details class="more"><summary data-t="credits">Créditos y licencias</summary>
 <p><a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noopener">Mediabunny</a> (MPL-2.0), <a href="https://github.com/mattdesl/gifenc" target="_blank" rel="noopener">gifenc</a> (MIT), <a href="https://github.com/hoppergee/heic-to" target="_blank" rel="noopener">heic-to</a> / <a href="https://github.com/strukturag/libheif" target="_blank" rel="noopener">libheif</a> (LGPL-3.0), <a href="https://github.com/photopea/UTIF.js" target="_blank" rel="noopener">UTIF.js</a> (MIT), LAME (LGPL), <a href="https://onnxruntime.ai" target="_blank" rel="noopener">ONNX Runtime</a> (MIT). <span data-t="models">Modelos</span>: <a href="https://github.com/xuebinqin/DIS" target="_blank" rel="noopener">IS-Net</a> (Apache-2.0, <a href="https://huggingface.co/imgly/isnet-general-onnx" target="_blank" rel="noopener">IMG.LY</a>), <a href="https://github.com/SkyTNT/anime-segmentation" target="_blank" rel="noopener">IS-Net anime</a> (Apache-2.0), <a href="https://github.com/ChaoningZhang/MobileSAM" target="_blank" rel="noopener">MobileSAM</a> (Apache-2.0), <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN</a> (BSD-3). <span data-t="fonts">Letras</span>: Fredoka, Nunito (OFL).</p>
 </details>
@@ -329,9 +335,9 @@
 <div id="dropveil" aria-hidden="true"><img class="squeeze" src="marca/oso.webp" width="700" height="853" alt=""><b data-t="dropOver">¡Suéltalo!</b></div>
 <dialog id="instDlg" aria-labelledby="instTitle"><h2 id="instTitle"><img src="icon-192.png" width="192" height="192" alt=""><span data-t="instTitle">Instalar Kuma</span></h2><ol id="instSteps"></ol><button class="go small" id="instOk" data-t="instOk">Entendido</button></dialog>
 
-<script src="i18n.js?v=5.0.0"></script>
+<script src="i18n.js?v=5.1.0"></script>
 <script src="mediabunny.js"></script>
 <script src="gifenc.js"></script>
-<script src="app.js?v=5.0.0"></script>
+<script src="app.js?v=5.1.0"></script>
 </body>
 </html>
